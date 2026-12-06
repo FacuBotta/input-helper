@@ -2,8 +2,10 @@
 
 Desktop text assistant for Linux/Wayland. Paste text, pick an action
 (**Orthography**, **Style & Grammar**, **Translate**) and copy the result.
-LLM calls run in Rust via **Ollama** at `http://127.0.0.1:11434` (model
-`qwen3.8:latest` already pulled); extra providers are planned.
+LLM calls run in Rust via **Ollama** at `http://127.0.0.1:11434` (default model
+`gemma3:4b`); extra providers are planned. Endpoint, default model and timeout
+are editable in the **⚙ Ajustes** panel and persisted to `settings.json` in the
+app config dir.
 
 Stack: Tauri 2 + React 19 + TypeScript + Vite, npm. UI in `src/`, providers and
 prompts in `src-tauri/` (see `AGENTS.md` for the boundaries).

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import "./App.css";
@@ -12,8 +12,50 @@ interface ModelInfo {
   parameterSize: string | null;
 }
 
-/** Modelo que se preselecciona si está instalado. */
-const PREFERRED_MODEL = "qwen3.8:latest";
+/**
+ * Ajustes persistidos por Rust en `settings.json` (camelCase, igual que la
+ * salida serde). La validación real vive en el backend.
+ */
+interface OllamaSettings {
+  url: string;
+  model: string;
+  timeoutSecs: number;
+}
+
+interface OpenAISettings {
+  baseUrl: string;
+  model: string;
+}
+
+interface AppSettings {
+  provider: string;
+  ollama: OllamaSettings;
+  openai: OpenAISettings;
+}
+
+/** Formulario de ajustes: el timeout se edita como texto para no perder lo tipeado. */
+interface SettingsForm {
+  url: string;
+  model: string;
+  timeout: string;
+}
+
+/** Valores por defecto, espejo de `config.rs`, para el primer render. */
+const DEFAULT_SETTINGS: AppSettings = {
+  provider: "ollama",
+  ollama: {
+    url: "http://127.0.0.1:11434",
+    model: "gemma3:4b",
+    timeoutSecs: 180,
+  },
+  openai: {
+    baseUrl: "https://api.openai.com/v1",
+    model: "",
+  },
+};
+
+/** Modelo que se preselecciona si está instalado y no hay ajustes guardados. */
+const PREFERRED_MODEL = "gemma3:4b";
 
 const MODELS_ERROR_PREFIX = "No se pudieron obtener los modelos";
 const MODELS_EMPTY_PREFIX = "Ollama no tiene modelos instalados";
@@ -39,6 +81,14 @@ interface Status {
   text: string;
 }
 
+function settingsToForm(settings: AppSettings): SettingsForm {
+  return {
+    url: settings.ollama.url,
+    model: settings.ollama.model,
+    timeout: String(settings.ollama.timeoutSecs),
+  };
+}
+
 function App() {
   const [input, setInput] = useState("");
   const [result, setResult] = useState("");
@@ -49,13 +99,24 @@ function App() {
   const [selectedModel, setSelectedModel] = useState("");
   const [loadingModels, setLoadingModels] = useState(false);
 
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState<SettingsForm>(() =>
+    settingsToForm(DEFAULT_SETTINGS),
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const [pending, setPending] = useState<TextAction | null>(null);
   const [copying, setCopying] = useState(false);
 
   const busy = pending !== null;
 
-  /** Pide a Rust los modelos instalados y actualiza la selección vigente. */
-  async function loadModels() {
+  /**
+   * Pide a Rust los modelos instalados y actualiza la selección vigente.
+   * `preferredModel` es el modelo default persistido: si está instalado se
+   * preselecciona, si no se cae a `PREFERRED_MODEL` y luego al primero.
+   */
+  const loadModels = useCallback(async (preferredModel?: string) => {
     setLoadingModels(true);
     try {
       const available = await invoke<ModelInfo[]>("list_models");
@@ -82,7 +143,9 @@ function App() {
         if (current !== "" && available.some((model) => model.name === current)) {
           return current;
         }
-        const preferred = available.find((model) => model.name === PREFERRED_MODEL);
+        const preferred =
+          available.find((model) => model.name === preferredModel) ??
+          available.find((model) => model.name === PREFERRED_MODEL);
         return (preferred ?? available[0]).name;
       });
     } catch (error) {
@@ -93,13 +156,37 @@ function App() {
     } finally {
       setLoadingModels(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    void loadModels();
+    let cancelled = false;
+
+    async function bootstrap() {
+      let loaded = DEFAULT_SETTINGS;
+      try {
+        loaded = await invoke<AppSettings>("get_settings");
+      } catch (error) {
+        setStatus({
+          kind: "error",
+          text: `No se pudieron cargar los ajustes guardados: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+      }
+      if (cancelled) {
+        return;
+      }
+      setSettings(loaded);
+      setSettingsForm(settingsToForm(loaded));
+      await loadModels(loaded.ollama.model);
+    }
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
     // Sólo al montar: las recargas son explícitas con el botón ⟳.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadModels]);
 
   async function run(action: TextAction) {
     if (input.trim() === "") {
@@ -147,6 +234,56 @@ function App() {
     }
   }
 
+  function openSettings() {
+    setSettingsForm(settingsToForm(settings));
+    setSettingsOpen(true);
+  }
+
+  function cancelSettings() {
+    setSettingsForm(settingsToForm(settings));
+    setSettingsOpen(false);
+  }
+
+  async function saveSettings() {
+    const timeout = Number(settingsForm.timeout.trim());
+    if (!Number.isInteger(timeout)) {
+      setStatus({
+        kind: "error",
+        text: "El timeout debe ser un número entero de segundos.",
+      });
+      return;
+    }
+
+    const next: AppSettings = {
+      provider: "ollama",
+      ollama: {
+        url: settingsForm.url.trim(),
+        model: settingsForm.model.trim(),
+        timeoutSecs: timeout,
+      },
+      openai: settings.openai,
+    };
+
+    setSavingSettings(true);
+    try {
+      await invoke("save_settings", { settings: next });
+      setSettings(next);
+      setSettingsForm(settingsToForm(next));
+      setSettingsOpen(false);
+      setStatus({ kind: "success", text: "Ajustes guardados." });
+      await loadModels(next.ollama.model);
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: `No se pudieron guardar los ajustes: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
   return (
     <main className="app">
       <header className="app-header">
@@ -179,14 +316,102 @@ function App() {
         <button
           type="button"
           className="ghost-button model-refresh"
-          onClick={() => void loadModels()}
+          onClick={() => void loadModels(settings.ollama.model)}
           disabled={busy || loadingModels}
           aria-label="Actualizar lista de modelos"
           title="Actualizar lista de modelos"
         >
           {loadingModels ? "…" : "⟳"}
         </button>
+        <button
+          type="button"
+          className="ghost-button settings-toggle"
+          onClick={() => (settingsOpen ? cancelSettings() : openSettings())}
+          disabled={busy}
+          aria-label="Ajustes"
+          aria-expanded={settingsOpen}
+          title="Ajustes"
+        >
+          ⚙
+        </button>
       </section>
+
+      {settingsOpen && (
+        <section className="settings-panel" aria-label="Ajustes de la conexión">
+          <div className="settings-grid">
+            <label className="settings-field" htmlFor="settings-url">
+              <span className="panel-label">URL de Ollama</span>
+              <input
+                id="settings-url"
+                type="text"
+                value={settingsForm.url}
+                onChange={(event) =>
+                  setSettingsForm((current) => ({
+                    ...current,
+                    url: event.currentTarget.value,
+                  }))
+                }
+                placeholder="http://127.0.0.1:11434"
+                spellCheck={false}
+                disabled={savingSettings}
+              />
+            </label>
+            <label className="settings-field" htmlFor="settings-model">
+              <span className="panel-label">Modelo default</span>
+              <input
+                id="settings-model"
+                type="text"
+                value={settingsForm.model}
+                onChange={(event) =>
+                  setSettingsForm((current) => ({
+                    ...current,
+                    model: event.currentTarget.value,
+                  }))
+                }
+                placeholder="gemma3:4b"
+                spellCheck={false}
+                disabled={savingSettings}
+              />
+            </label>
+            <label className="settings-field" htmlFor="settings-timeout">
+              <span className="panel-label">Timeout (seg)</span>
+              <input
+                id="settings-timeout"
+                type="number"
+                min={5}
+                max={600}
+                step={1}
+                value={settingsForm.timeout}
+                onChange={(event) =>
+                  setSettingsForm((current) => ({
+                    ...current,
+                    timeout: event.currentTarget.value,
+                  }))
+                }
+                disabled={savingSettings}
+              />
+            </label>
+          </div>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="action-button"
+              onClick={() => void saveSettings()}
+              disabled={savingSettings}
+            >
+              {savingSettings ? "Guardando…" : "Guardar"}
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={cancelSettings}
+              disabled={savingSettings}
+            >
+              Cancelar
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="panel">
         <label className="panel-label" htmlFor="input-text">

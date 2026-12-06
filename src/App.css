@@ -163,6 +163,61 @@ body {
   min-width: 12rem;
 }
 
+.settings-toggle {
+  margin-left: auto;
+  padding: 0.4rem 0.6rem;
+  line-height: 1;
+  font-size: 1.05rem;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #d4d4dc;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.settings-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.settings-field {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.settings-field input {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #d4d4dc;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: inherit;
+  font: inherit;
+}
+
+.settings-field input:focus {
+  outline: 2px solid #396cd8;
+  outline-offset: -1px;
+}
+
+.settings-field input:disabled {
+  opacity: 0.65;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .language-field select:focus,
 .model-field select:focus {
   outline: 2px solid #396cd8;
@@ -220,7 +275,9 @@ body {
 
   .text-area,
   .language-field select,
-  .model-field select {
+  .model-field select,
+  .settings-field input,
+  .settings-panel {
     border-color: #3d3d46;
     background-color: #1b1b20;
   }

@@ -1,20 +1,26 @@
 //! Cliente de Ollama.
 //!
 //! Todo el HTTP de LLM vive acá, en Rust: la webview nunca habla con el
-//! proveedor ni conoce sus credenciales. Configuración por variables de entorno:
+//! proveedor ni conoce sus credenciales.
 //!
-//! - `INPUT_HELPER_OLLAMA_URL` (default `http://127.0.0.1:11434`)
-//! - `INPUT_HELPER_OLLAMA_MODEL` (default `qwen3.8:latest`)
-//! - `INPUT_HELPER_OLLAMA_TIMEOUT_SECS` (default `180`)
+//! Precedencia de configuración (de mayor a menor):
+//!
+//! 1. parámetro explícito (el modelo elegido en la UI),
+//! 2. variables de entorno (`INPUT_HELPER_OLLAMA_URL`,
+//!    `INPUT_HELPER_OLLAMA_MODEL`, `INPUT_HELPER_OLLAMA_TIMEOUT_SECS`),
+//! 3. ajustes persistidos (`settings.json`),
+//! 4. defaults (`http://127.0.0.1:11434`, `gemma3:4b`, 180 s).
 
 use std::env;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_URL: &str = "http://127.0.0.1:11434";
-const DEFAULT_MODEL: &str = "qwen3.8:latest";
-const DEFAULT_TIMEOUT_SECS: u64 = 180;
+use crate::config::{
+    DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_URL, DEFAULT_TIMEOUT_SECS, MAX_TIMEOUT_SECS,
+    MIN_TIMEOUT_SECS, OllamaSettings,
+};
+
 /// Listar modelos es una consulta liviana: no necesita el timeout largo de chat.
 const LIST_TIMEOUT_SECS: u64 = 10;
 
@@ -33,32 +39,81 @@ pub struct OllamaConfig {
     pub timeout: Duration,
 }
 
-impl OllamaConfig {
+/// Overrides de entorno, ya parseados, para poder testear la resolución sin
+/// depender del entorno real del proceso.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnvOverrides {
+    pub url: Option<String>,
+    pub model: Option<String>,
+    pub timeout_secs: Option<u64>,
+}
+
+impl EnvOverrides {
     pub fn from_env() -> Self {
-        let url = env::var("INPUT_HELPER_OLLAMA_URL")
-            .ok()
-            .map(|value| value.trim().trim_end_matches('/').to_string())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| DEFAULT_URL.to_string());
-
-        let model = env::var("INPUT_HELPER_OLLAMA_MODEL")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| DEFAULT_MODEL.to_string());
-
-        let timeout_secs = env::var("INPUT_HELPER_OLLAMA_TIMEOUT_SECS")
-            .ok()
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_TIMEOUT_SECS);
-
         Self {
-            url,
-            model,
-            timeout: Duration::from_secs(timeout_secs),
+            url: env::var("INPUT_HELPER_OLLAMA_URL")
+                .ok()
+                .map(|value| value.trim().trim_end_matches('/').to_string())
+                .filter(|value| !value.is_empty()),
+            model: env::var("INPUT_HELPER_OLLAMA_MODEL")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
+            timeout_secs: env::var("INPUT_HELPER_OLLAMA_TIMEOUT_SECS")
+                .ok()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .filter(|value| *value > 0),
         }
     }
+}
+
+impl OllamaConfig {
+    /// Configuración por entorno + defaults (sin archivo de ajustes). Se usa en
+    /// tests de integración y como base cuando no hay `AppHandle`.
+    pub fn from_env() -> Self {
+        resolve_ollama_config(None, &EnvOverrides::from_env(), &OllamaSettings::default())
+    }
+}
+
+/// Resuelve la configuración efectiva de Ollama aplicando la precedencia
+/// documentada en el módulo. Función pura: recibe el entorno ya parseado.
+pub fn resolve_ollama_config(
+    explicit_model: Option<&str>,
+    env: &EnvOverrides,
+    settings: &OllamaSettings,
+) -> OllamaConfig {
+    let url = first_non_empty([env.url.as_deref(), Some(settings.url.as_str())])
+        .map(|value| value.trim_end_matches('/').to_string())
+        .unwrap_or_else(|| DEFAULT_OLLAMA_URL.to_string());
+
+    let model = first_non_empty([
+        explicit_model,
+        env.model.as_deref(),
+        Some(settings.model.as_str()),
+    ])
+    .unwrap_or(DEFAULT_OLLAMA_MODEL)
+    .to_string();
+
+    let timeout_secs = env
+        .timeout_secs
+        .or(Some(settings.timeout_secs))
+        .filter(|value| (MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(value))
+        .unwrap_or(DEFAULT_TIMEOUT_SECS);
+
+    OllamaConfig {
+        url,
+        model,
+        timeout: Duration::from_secs(timeout_secs),
+    }
+}
+
+/// Primer valor con contenido tras recortar espacios.
+fn first_non_empty<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|value| !value.is_empty())
 }
 
 pub struct OllamaClient {
@@ -66,18 +121,27 @@ pub struct OllamaClient {
     http: reqwest::Client,
 }
 
-/// Resuelve el modelo a usar: si la UI mandó uno no vacío se respeta (trim),
-/// si no se cae al default configurado por entorno.
-pub fn resolve_model(requested: Option<String>) -> String {
-    requested
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| OllamaConfig::from_env().model)
-}
-
 impl OllamaClient {
+    /// Cliente a partir del entorno + defaults (sin archivo de ajustes).
     pub fn from_env() -> Result<Self, String> {
-        let config = OllamaConfig::from_env();
+        Self::new(OllamaConfig::from_env())
+    }
+
+    /// Cliente con la precedencia completa: modelo explícito > env > ajustes
+    /// persistidos > default.
+    pub fn from_settings(
+        explicit_model: Option<&str>,
+        settings: &crate::config::AppSettings,
+    ) -> Result<Self, String> {
+        let config = resolve_ollama_config(
+            explicit_model,
+            &EnvOverrides::from_env(),
+            &settings.ollama,
+        );
+        Self::new(config)
+    }
+
+    pub fn new(config: OllamaConfig) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .timeout(config.timeout)
             .build()
@@ -317,16 +381,72 @@ mod tests {
 
     #[test]
     fn config_tiene_defaults_locales() {
-        // No tocamos env vars globales: sólo verificamos que el parseo de la
-        // duración tenga un valor razonable cuando la variable está ausente.
-        let config = OllamaConfig {
-            url: DEFAULT_URL.to_string(),
-            model: DEFAULT_MODEL.to_string(),
-            timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
-        };
+        let config = OllamaConfig::from_env();
         assert!(config.url.starts_with("http://127.0.0.1"));
-        assert_eq!(config.model, "qwen3.8:latest");
-        assert_eq!(config.timeout.as_secs(), 180);
+        assert!(!config.model.trim().is_empty());
+        assert!(config.timeout.as_secs() >= MIN_TIMEOUT_SECS);
+    }
+
+    #[test]
+    fn resolve_usa_defaults_sin_env_ni_settings() {
+        let config = resolve_ollama_config(None, &EnvOverrides::default(), &OllamaSettings::default());
+        assert_eq!(config.url, DEFAULT_OLLAMA_URL);
+        assert_eq!(config.model, DEFAULT_OLLAMA_MODEL);
+        assert_eq!(config.timeout.as_secs(), DEFAULT_TIMEOUT_SECS);
+        assert_eq!(DEFAULT_OLLAMA_MODEL, "gemma3:4b");
+    }
+
+    #[test]
+    fn resolve_precedencia_explicito_env_settings_default() {
+        let env = EnvOverrides {
+            url: Some("http://env:1111".to_string()),
+            model: Some("env-model".to_string()),
+            timeout_secs: Some(30),
+        };
+        let settings = OllamaSettings {
+            url: "http://settings:2222".to_string(),
+            model: "settings-model".to_string(),
+            timeout_secs: 60,
+        };
+
+        let config = resolve_ollama_config(Some("  ui-model  "), &env, &settings);
+        assert_eq!(config.model, "ui-model");
+        assert_eq!(config.url, "http://env:1111");
+        assert_eq!(config.timeout.as_secs(), 30);
+
+        let config = resolve_ollama_config(None, &env, &settings);
+        assert_eq!(config.model, "env-model");
+
+        let config = resolve_ollama_config(None, &EnvOverrides::default(), &settings);
+        assert_eq!(config.model, "settings-model");
+        assert_eq!(config.url, "http://settings:2222");
+        assert_eq!(config.timeout.as_secs(), 60);
+    }
+
+    #[test]
+    fn resolve_ignora_explicito_vacio_y_settings_vacios() {
+        let settings = OllamaSettings {
+            url: "   ".to_string(),
+            model: String::new(),
+            timeout_secs: 0,
+        };
+
+        for explicit in [None, Some(""), Some("   ")] {
+            let config = resolve_ollama_config(explicit, &EnvOverrides::default(), &settings);
+            assert_eq!(config.url, DEFAULT_OLLAMA_URL);
+            assert_eq!(config.model, DEFAULT_OLLAMA_MODEL);
+            assert_eq!(config.timeout.as_secs(), DEFAULT_TIMEOUT_SECS);
+        }
+    }
+
+    #[test]
+    fn resolve_normaliza_barras_finales_de_url() {
+        let env = EnvOverrides {
+            url: Some("http://127.0.0.1:11434/".to_string()),
+            ..EnvOverrides::default()
+        };
+        let config = resolve_ollama_config(None, &env, &OllamaSettings::default());
+        assert_eq!(config.url, "http://127.0.0.1:11434");
     }
 
     #[test]
@@ -425,18 +545,12 @@ mod tests {
     }
 
     #[test]
-    fn resolve_model_respeta_override_y_trim() {
-        assert_eq!(
-            resolve_model(Some("  llama3:8b  ".to_string())),
-            "llama3:8b"
-        );
-    }
-
-    #[test]
-    fn resolve_model_cae_al_default_sin_override() {
-        let default = OllamaConfig::from_env().model;
-        assert_eq!(resolve_model(None), default);
-        assert_eq!(resolve_model(Some(String::new())), default);
-        assert_eq!(resolve_model(Some("   ".to_string())), default);
+    fn resolve_ignora_timeout_de_settings_fuera_de_rango() {
+        let settings = OllamaSettings {
+            timeout_secs: MAX_TIMEOUT_SECS + 1,
+            ..OllamaSettings::default()
+        };
+        let config = resolve_ollama_config(None, &EnvOverrides::default(), &settings);
+        assert_eq!(config.timeout.as_secs(), DEFAULT_TIMEOUT_SECS);
     }
 }
