@@ -24,9 +24,20 @@ tauri-plugin-clipboard-manager = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", features = ["json"] }
-# Llavero del SO (Secret Service en Linux). `sync-secret-service` usa DBus
-# (KWallet/ksecretd en esta máquina) y `crypto-rust` evita depender de OpenSSL.
+
+# Llavero del SO, con el backend nativo de cada plataforma (la API `keyring::Entry`
+# es común, así que `credentials.rs` no cambia). En Linux `sync-secret-service` usa
+# DBus (KWallet/ksecretd en esta máquina) y `crypto-rust` evita depender de OpenSSL.
+[target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+
+# Windows: Credential Manager nativo.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+# macOS: Keychain nativo.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
