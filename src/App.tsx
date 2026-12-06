@@ -1,49 +1,170 @@
 import { useState } from "react";
-import reactLogo from "./assets/react.svg";
 import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+/** Acciones soportadas por el comando `process_text` del backend. */
+type TextAction = "orthography" | "style" | "translate";
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+const ACTIONS: { id: TextAction; label: string }[] = [
+  { id: "orthography", label: "Ortografía" },
+  { id: "style", label: "Estilo y gramática" },
+  { id: "translate", label: "Traducir" },
+];
+
+const LANGUAGES = [
+  { code: "es", label: "Español" },
+  { code: "en", label: "Inglés" },
+  { code: "fr", label: "Francés" },
+  { code: "de", label: "Alemán" },
+  { code: "it", label: "Italiano" },
+  { code: "pt", label: "Portugués" },
+] as const;
+
+type StatusKind = "idle" | "busy" | "error" | "success";
+
+interface Status {
+  kind: StatusKind;
+  text: string;
+}
+
+function App() {
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState("");
+  const [targetLanguage, setTargetLanguage] = useState<string>("es");
+  const [status, setStatus] = useState<Status>({ kind: "idle", text: "" });
+
+  const [pending, setPending] = useState<TextAction | null>(null);
+  const [copying, setCopying] = useState(false);
+
+  const busy = pending !== null;
+
+  async function run(action: TextAction) {
+    if (input.trim() === "") {
+      setStatus({ kind: "error", text: "Pegá un texto antes de procesarlo." });
+      return;
+    }
+
+    setPending(action);
+    setStatus({ kind: "busy", text: "Procesando… puede tardar con modelos locales." });
+
+    try {
+      const processed = await invoke<string>("process_text", {
+        action,
+        text: input,
+        targetLanguage: action === "translate" ? targetLanguage : null,
+      });
+      setResult(processed);
+      setStatus({ kind: "success", text: "Listo." });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function copyResult() {
+    if (result.trim() === "") {
+      return;
+    }
+    setCopying(true);
+    try {
+      await writeText(result);
+      setStatus({ kind: "success", text: "Copiado al portapapeles." });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: `No se pudo copiar: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      setCopying(false);
+    }
   }
 
   return (
-    <main className="container">
-      <h1>Input Helper</h1>
+    <main className="app">
+      <header className="app-header">
+        <h1>Input Helper</h1>
+        <p className="subtitle">
+          Pegá un texto, elegí una acción y editá el resultado antes de copiarlo.
+        </p>
+      </header>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
+      <section className="panel">
+        <label className="panel-label" htmlFor="input-text">
+          Texto de entrada
+        </label>
+        <textarea
+          id="input-text"
+          className="text-area"
+          value={input}
+          onChange={(event) => setInput(event.currentTarget.value)}
+          placeholder="Pegá acá el texto que querés corregir o traducir…"
+          spellCheck={false}
+          disabled={busy}
         />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      </section>
+
+      <section className="actions">
+        {ACTIONS.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            className="action-button"
+            disabled={busy}
+            onClick={() => run(action.id)}
+          >
+            {pending === action.id ? "Procesando…" : action.label}
+          </button>
+        ))}
+
+        <label className="language-field" htmlFor="target-language">
+          Idioma destino
+          <select
+            id="target-language"
+            value={targetLanguage}
+            onChange={(event) => setTargetLanguage(event.currentTarget.value)}
+            disabled={busy}
+          >
+            {LANGUAGES.map((language) => (
+              <option key={language.code} value={language.code}>
+                {language.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      <section className="panel">
+        <label className="panel-label" htmlFor="result-text">
+          Resultado (editable)
+        </label>
+        <textarea
+          id="result-text"
+          className="text-area"
+          value={result}
+          onChange={(event) => setResult(event.currentTarget.value)}
+          placeholder="El resultado va a aparecer acá…"
+          spellCheck={false}
+        />
+        <div className="result-footer">
+          <button
+            type="button"
+            className="ghost-button"
+            disabled={busy || copying || result.trim() === ""}
+            onClick={copyResult}
+          >
+            {copying ? "Copiando…" : "Copiar"}
+          </button>
+        </div>
+      </section>
+
+      <p className={`status status-${status.kind}`} role="status" aria-live="polite">
+        {status.text}
+      </p>
     </main>
   );
 }
