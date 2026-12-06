@@ -25,14 +25,14 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 
 - `npx tsc --noEmit`, `npm run build`, `cargo check --all-targets`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`: OK.
 - `cargo test`: 84 pasan (4 ignored).
-- `cargo test -- --ignored --nocapture`: Ollama real 2/2; llavero real 1/1 (KWallet `kdewallet`, guarda/lee/borra); OpenAI-compatible 1 skip sin key.
+- `cargo test -- --ignored --nocapture`: Ollama real 2/2; llavero real 1/1 (KWallet `kdewallet`, guarda/lee/borra); OpenAI-compatible 1/1 contra `http://127.0.0.1:11434/v1` de Ollama con key dummy (`INPUT_HELPER_OPENAI_*`) — falta probar un proveedor real cuando haya key.
 - **UI en vivo:** validada por el usuario (layout, sidebar de ajustes, selector de modelo, guardado/borrado de la API key). El copiado al portapapeles se usa a diario pero no se probó de forma aislada.
 - **`app_config_dir` en runtime:** compila y está cubierto con tests sobre directorio temporal; no se ejercitó vía `AppHandle` real en instalación limpia.
 - **Llavero real (KWallet):** verificado end-to-end; `ReadAlias default` → `collection/kdewallet` y el test de integración guarda/lee/borra sin errores.
 
 ## Pendientes conocidos
 
-- Probar la UI en cada estado con una API key real cuando exista (el flujo con clave dummy ya se validó).
+- Probar la UI en cada estado con una API key real cuando exista (el flujo con clave dummy ya se validó, y el cliente OpenAI-compatible se probó contra `/v1` de Ollama).
 - Cosmética menor: borrar `public/tauri.svg` huérfano; hardening del escape de `</texto>` en prompts; strip defensivo si el modelo ecoa `<texto>`; tests para `''` y `“”`.
 - Documentar keybind de Hyprland (atajos globales no funcionan en Wayland) y build release.
 - Portabilidad: el llavero resuelve features por target (`cargo tree` confirma Linux/Windows/macOS), pero falta compilar de verdad en Windows/macOS (no hay toolchain aquí).
