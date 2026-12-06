@@ -9,7 +9,6 @@ type TextAction = "orthography" | "style" | "translate";
 const ACTIONS: { id: TextAction; label: string }[] = [
   { id: "orthography", label: "Ortografía" },
   { id: "style", label: "Estilo y gramática" },
-  { id: "translate", label: "Traducir" },
 ];
 
 const LANGUAGES = [
@@ -121,21 +120,32 @@ function App() {
           </button>
         ))}
 
-        <label className="language-field" htmlFor="target-language">
-          Idioma destino
-          <select
-            id="target-language"
-            value={targetLanguage}
-            onChange={(event) => setTargetLanguage(event.currentTarget.value)}
+        {/* El idioma destino sólo aplica a Traducir: van agrupados. */}
+        <div className="translate-group">
+          <button
+            type="button"
+            className="action-button"
             disabled={busy}
+            onClick={() => run("translate")}
           >
-            {LANGUAGES.map((language) => (
-              <option key={language.code} value={language.code}>
-                {language.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            {pending === "translate" ? "Traduciendo…" : "Traducir"}
+          </button>
+          <label className="language-field" htmlFor="target-language">
+            a
+            <select
+              id="target-language"
+              value={targetLanguage}
+              onChange={(event) => setTargetLanguage(event.currentTarget.value)}
+              disabled={busy}
+            >
+              {LANGUAGES.map((language) => (
+                <option key={language.code} value={language.code}>
+                  {language.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
 
       <section className="panel">

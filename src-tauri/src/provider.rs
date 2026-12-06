@@ -100,12 +100,19 @@ impl OllamaClient {
 
         let status = response.status();
         if !status.is_success() {
-            return Err(format!(
+            // El body suele explicar el motivo real (p. ej. `model … not found`).
+            let body = response.text().await.unwrap_or_default();
+            let detail = body_snippet(&body);
+            let mut message = format!(
                 "Ollama respondió con un estado HTTP inesperado ({}). Revisá que el modelo «{}» exista en {}.",
                 status.as_u16(),
                 self.config.model,
                 self.config.url
-            ));
+            );
+            if !detail.is_empty() {
+                message.push_str(&format!(" Respuesta: {detail}"));
+            }
+            return Err(message);
         }
 
         let parsed: ChatResponse = response.json().await.map_err(|err| {
@@ -144,6 +151,18 @@ impl OllamaClient {
             self.config.timeout.as_secs(),
             self.config.url
         )
+    }
+}
+
+/// Recorta el body de error a un fragmento legible para diagnóstico.
+fn body_snippet(body: &str) -> String {
+    const MAX_CHARS: usize = 300;
+    let single_line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single_line.chars().count() <= MAX_CHARS {
+        single_line
+    } else {
+        let cut: String = single_line.chars().take(MAX_CHARS).collect();
+        format!("{cut}…")
     }
 }
 
@@ -193,5 +212,18 @@ mod tests {
         let raw = r#"{"model":"qwen3.8:latest","message":{"role":"assistant","content":"Hola"},"done":true}"#;
         let parsed: ChatResponse = serde_json::from_str(raw).expect("json válido");
         assert_eq!(parsed.message.unwrap().content, "Hola");
+    }
+
+    #[test]
+    fn fragmento_del_body_se_recorta() {
+        assert_eq!(
+            body_snippet("  model\n  \"qwen3.8\" not found  "),
+            "model \"qwen3.8\" not found"
+        );
+
+        let long = "x".repeat(400);
+        let snippet = body_snippet(&long);
+        assert_eq!(snippet.chars().count(), 301);
+        assert!(snippet.ends_with('…'));
     }
 }

@@ -39,7 +39,12 @@ async fn process_text(
     let client = provider::OllamaClient::from_env()?;
     let raw = client.chat(&system, &user).await?;
 
-    Ok(output::clean_output(&raw))
+    let cleaned = output::clean_output(&raw);
+    if cleaned.trim().is_empty() {
+        return Err("La respuesta del modelo quedó vacía.".to_string());
+    }
+
+    Ok(cleaned)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

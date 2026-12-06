@@ -3,11 +3,12 @@
 Desktop text assistant for Linux/Wayland: paste text, run **Orthography**, **Style & Grammar**, or **Translate** (source language auto-detected, target chosen by the user), edit the result in the output area, copy it to the clipboard.
 **Ollama** is the default backend; additional providers with stored credentials are configurable.
 
-## Status: scaffolded, app not implemented
+## Status: MVP implemented (Ollama), UI not verified live
 
-- Git repo on `main` (no commits yet). Scaffolded from `create-tauri-app` (React 19 + TypeScript 6 + Vite 8, npm); `src-tauri/` is Tauri 2, cargo package `input-helper`, lib `input_helper_lib`, identifier `com.facubotta.inputhelper`.
-- It compiles and runs: `npx tsc --noEmit`, `npm run build` and `cd src-tauri && cargo check` pass.
-- The app UI is **not** implemented: `src/` still holds the template plus the `greet` demo, kept as the IPC smoke test.
+- Git repo on `main`. Scaffolded from `create-tauri-app` (React 19 + TypeScript 6 + Vite 8, npm); `src-tauri/` is Tauri 2, cargo package `input-helper`, lib `input_helper_lib`, identifier `com.facubotta.inputhelper`.
+- Increment 1 (MVP with Ollama) is **implemented**: three actions (orthography, style & grammar, translate with a user-chosen target language), strict prompts and output cleaning live in Rust, editable result area with clipboard copy, and the `process_text` command wired to Ollama through `reqwest`. `greet` is kept as the IPC smoke test even though the UI no longer uses it.
+- Passing checks: `npx tsc --noEmit`, `npm run build`, `cd src-tauri && cargo check --all-targets`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, plus the `#[ignore]` real-Ollama test run.
+- **Not verified:** the UI in a live session (`npm run tauri dev` needs the graphical session) — layout, in-app states and clipboard copy are untested on screen.
 - `.opencode/` holds versionable local OpenCode config (never credentials).
 
 ## Verified environment

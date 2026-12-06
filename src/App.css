@@ -113,11 +113,19 @@ body {
   opacity: 0.5;
 }
 
-.language-field {
+.translate-group {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   margin-left: auto;
+  padding-left: 0.6rem;
+  border-left: 1px solid #d4d4dc;
+}
+
+.language-field {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   font-size: 0.85rem;
   color: #5c5c66;
 }
@@ -189,6 +197,10 @@ body {
   .language-field select {
     border-color: #3d3d46;
     background-color: #1b1b20;
+  }
+
+  .translate-group {
+    border-left-color: #3d3d46;
   }
 
   .ghost-button {
