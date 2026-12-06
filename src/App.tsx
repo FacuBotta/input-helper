@@ -281,13 +281,14 @@ function App() {
   }, [loadModels]);
 
   /**
-   * Selección de Wayland: se toma la que pudo haber quedado pendiente antes de
-   * montar (primer arranque con `--from-selection`) e igual se escucha el evento
-   * que emite Rust cuando el keybind llega a la instancia ya abierta.
+   * Selección de Wayland: primero se registra el listener y recién después se
+   * toma lo pendiente (primer arranque con `--from-selection`). Ese orden cubre
+   * el hueco entre el montaje y el alta del listener: lo que llegue ahí queda en
+   * el estado de Rust y lo recoge el `take` posterior; lo que llegue después lo
+   * trae el evento. `take_selection_text` limpia el pendiente, así que el texto
+   * nunca se aplica dos veces.
    */
   useEffect(() => {
-    void applySelection();
-
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
@@ -297,12 +298,16 @@ function App() {
       .then((stop) => {
         if (cancelled) {
           stop();
-        } else {
-          unlisten = stop;
+          return;
         }
+        unlisten = stop;
+        void applySelection();
       })
       .catch(() => {
-        // Sin listener la app sigue usable: la selección no es crítica.
+        // Sin listener la app sigue usable: igual se intenta tomar el pendiente.
+        if (!cancelled) {
+          void applySelection();
+        }
       });
 
     return () => {

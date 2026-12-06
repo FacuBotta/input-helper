@@ -161,6 +161,11 @@ fn take_selection_text(state: tauri::State<'_, selection::SelectionState>) -> Op
 /// Trae la ventana principal al frente (desminimiza, muestra y enfoca). En
 /// Wayland el tamaño/posición los decide el compositor: ver reglas de Hyprland
 /// en el README.
+///
+/// Se llama desde hilos de fondo (hilo del callback D-Bus, `spawn_blocking`,
+/// `setup`): tao encola estas peticiones al event loop de GTK, que es la vía
+/// segura. Despacharlas con `run_on_main_thread` en cambio se cuelga, porque el
+/// envío de la petición espera a que el propio hilo principal la procese.
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -184,9 +189,38 @@ fn publish_selection(app: &tauri::AppHandle, text: Option<String>) {
     }
 }
 
-/// Lee la selección actual y la deja pendiente para la UI.
+/// Lee la selección y la publica para la UI (lectura + foco + aviso en el orden
+/// correcto). Pensada para correr fuera del hilo principal.
 fn deliver_selection(app: &tauri::AppHandle) {
-    publish_selection(app, selection::read_selection());
+    let text = selection::read_selection();
+    focus_main_window(app);
+    publish_selection(app, text);
+}
+
+/// Indica si la línea de comandos pide cargar la selección. Puro para poder
+/// testearlo: el resto del arranque depende de procesos y ventanas.
+fn has_from_selection_flag<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .any(|arg| arg.as_ref() == FROM_SELECTION_FLAG)
+}
+
+/// Reacción a un segundo lanzamiento: siempre trae la ventana al frente, pero
+/// sólo lee la selección (y por lo tanto reemplaza el input) si el lanzamiento
+/// vino del keybind, es decir con `--from-selection`.
+fn on_second_instance(app: &tauri::AppHandle, argv: &[String]) {
+    if has_from_selection_flag(argv) {
+        let app = app.clone();
+        // La lectura puede bloquear (espera al compositor): fuera del hilo
+        // principal y antes del foco, para que el cambio de foco no pise la
+        // selección primaria.
+        tauri::async_runtime::spawn_blocking(move || deliver_selection(&app));
+    } else {
+        focus_main_window(app);
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -195,15 +229,8 @@ pub fn run() {
         // Debe ser el primer plugin: si ya hay una instancia, ésta recibe el
         // evento (y sus argumentos) y el segundo proceso termina sin abrir
         // otra ventana.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            // La lectura puede bloquear (espera al compositor) y el foco debe
-            // ocurrir después: se hace fuera del hilo principal.
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let text = selection::read_selection();
-                focus_main_window(&app);
-                publish_selection(&app, text);
-            });
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            on_second_instance(app, &argv);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -221,10 +248,11 @@ pub fn run() {
         ])
         .setup(|app| {
             // Primer arranque con el keybind: la selección queda pendiente para
-            // que la UI la tome al montar.
-            if std::env::args().any(|arg| arg == FROM_SELECTION_FLAG) {
-                deliver_selection(app.handle());
-                focus_main_window(app.handle());
+            // que la UI la tome al montar (y el evento cubre el caso de que la
+            // UI ya esté escuchando). La lectura no bloquea el hilo principal.
+            if has_from_selection_flag(std::env::args()) {
+                let app = app.handle().clone();
+                std::thread::spawn(move || deliver_selection(&app));
             }
             Ok(())
         })
@@ -257,5 +285,30 @@ mod tests {
                 "error inesperado: {err}"
             );
         }
+    }
+
+    #[test]
+    fn flag_de_seleccion_detecta_el_argumento() {
+        assert!(has_from_selection_flag(["--from-selection"]));
+        assert!(has_from_selection_flag([
+            "/usr/bin/input-helper",
+            "--from-selection"
+        ]));
+        assert!(has_from_selection_flag(vec![
+            "--from-selection".to_string(),
+            "extra".to_string()
+        ]));
+    }
+
+    #[test]
+    fn flag_de_seleccion_ignora_otros_argumentos() {
+        assert!(!has_from_selection_flag([""]));
+        assert!(!has_from_selection_flag(["/usr/bin/input-helper"]));
+        assert!(!has_from_selection_flag([
+            "--from-selection=true",
+            "--from-selectionX",
+            "from-selection"
+        ]));
+        assert!(!has_from_selection_flag(Vec::<String>::new()));
     }
 }

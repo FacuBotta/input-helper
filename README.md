@@ -23,8 +23,14 @@ Requires Node + npm, Rust (`cargo`/`rustc`), `webkit2gtk-4.1`, `libsoup3`, and O
 
 ## Status
 
-The app UI is not implemented yet; the content is the Tauri template with its
-`greet` demo kept as an IPC smoke test.
+MVP implemented and verified on this machine: paste text, run **Ortografía**,
+**Estilo y gramática** or **Traducir** (target language picked in the UI), edit
+the result, copy it to the clipboard, and configure the provider in the
+**⚙ Ajustes** panel (Ollama URL/model/timeout, OpenAI-compatible base URL/model,
+API key stored in the OS keyring, not in `settings.json`). The Hyprland
+open-with-selection shortcut is described below. `greet` is kept as the IPC smoke
+test. Current state, decisions and pending items live in `STATE.md`; project
+boundaries and conventions in `AGENTS.md`.
 
 ## Open with the selected text (Hyprland keybind)
 
