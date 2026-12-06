@@ -154,7 +154,9 @@ body {
   border: 1px solid #d4d4dc;
   border-radius: 8px;
   background-color: #ffffff;
-  color: inherit;
+  /* WebKitGTK dibuja el select cerrado como widget nativo claro; el color del
+     texto debe ser oscuro fijo para que no desaparezca en tema oscuro. */
+  color: #1b1b1f;
   font: inherit;
 }
 
@@ -194,13 +196,22 @@ body {
   min-width: 0;
 }
 
-.settings-field input,
-.settings-field select {
+.settings-field input {
   padding: 0.45rem 0.6rem;
   border: 1px solid #d4d4dc;
   border-radius: 8px;
   background-color: #ffffff;
   color: inherit;
+  font: inherit;
+}
+
+.settings-field select {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #d4d4dc;
+  border-radius: 8px;
+  background-color: #ffffff;
+  /* Igual que en la barra: el select nativo se dibuja claro; texto oscuro fijo. */
+  color: #1b1b1f;
   font: inherit;
 }
 
