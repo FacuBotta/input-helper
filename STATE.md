@@ -25,15 +25,14 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 
 - `npx tsc --noEmit`, `npm run build`, `cargo check --all-targets`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`: OK.
 - `cargo test`: 84 pasan (4 ignored).
-- `cargo test -- --ignored --nocapture`: Ollama real 2/2; OpenAI-compatible 1 skip sin key; el test del llavero real hace **SKIP** en esta máquina porque ksecretd no tiene colección/billetera predeterminada (mensaje legible, sin falsear).
-- **UI en vivo:** validada parcialmente por captura (render, selector de modelo); el panel de ajustes, el guardado/borrado de clave y el flujo guardar→recarga no se verificaron en pantalla.
-- **`app_config_dir` en runtime:** compila y está cubierto con tests sobre directorio temporal; no se ejercitó vía `AppHandle` real.
-- **Llavero real (KWallet):** no se pudo verificar el guardado/lectura end-to-end: no hay billetera/colección `default` creada (`ReadAlias default` → `/`, `Collections` vacío). El código la detecta y muestra una acción concreta; falta crearla en KWallet y repetir.
+- `cargo test -- --ignored --nocapture`: Ollama real 2/2; llavero real 1/1 (KWallet `kdewallet`, guarda/lee/borra); OpenAI-compatible 1 skip sin key.
+- **UI en vivo:** validada por el usuario (layout, sidebar de ajustes, selector de modelo, guardado/borrado de la API key). El copiado al portapapeles se usa a diario pero no se probó de forma aislada.
+- **`app_config_dir` en runtime:** compila y está cubierto con tests sobre directorio temporal; no se ejercitó vía `AppHandle` real en instalación limpia.
+- **Llavero real (KWallet):** verificado end-to-end; `ReadAlias default` → `collection/kdewallet` y el test de integración guarda/lee/borra sin errores.
 
 ## Pendientes conocidos
 
-- Probar en vivo el panel de Ajustes (guardar/cancelar, validación de timeout, forzado de selección), el guardado/borrado de la API key en el llavero y el copiado con distintos modelos.
-- Crear una billetera en KWallet (o configurar el alias `default`) y correr `cargo test --test keyring_integration -- --ignored --nocapture` para validar el llavero real.
+- Probar la UI en cada estado con una API key real cuando exista (el flujo con clave dummy ya se validó).
 - Cosmética menor: borrar `public/tauri.svg` huérfano; hardening del escape de `</texto>` en prompts; strip defensivo si el modelo ecoa `<texto>`; tests para `''` y `“”`.
 - Documentar keybind de Hyprland (atajos globales no funcionan en Wayland) y build release.
 - Portabilidad: el llavero resuelve features por target (`cargo tree` confirma Linux/Windows/macOS), pero falta compilar de verdad en Windows/macOS (no hay toolchain aquí).
@@ -42,5 +41,5 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 
 - Ollama corre en `127.0.0.1:11434`; modelos instalados: `gemma3:4b` (3.9B, **default**), `qwen2.5:3b` (3.1B), `qwen3:latest` (8.2B), `qwen3:14b` (14.8B), `qwen3.8:latest` (27.3B). No levantar otro daemon.
 - El usuario eligió `gemma3:4b` como mejor relación calidad/velocidad y lo dejó como default.
-- Secret Service: `ksecretd` (KWallet, `org.kde.secretservicecompat`) corre en la sesión y expone `org.freedesktop.secrets`, pero **no hay colección `default`** (`~/.local/share/kwalletd` vacío, `ReadAlias default` → `/`). Guardar en el llavero falla de forma legible hasta crear/desbloquear una billetera en KWallet. Nota: se activó `ksecretd` manualmente con un ping DBus durante la verificación.
+- Secret Service: `ksecretd` (KWallet) corre y la billetera **`kdewallet` existe** (`ReadAlias default` → `collection/kdewallet`); el test de integración del llavero pasa. La billetera se creó con KWalletManager.
 - El subagente `code`/`coder` con `ollama/qwen3:14b` local resultó demasiado lento (~99 s al primer paso); para subagentes usar `deepseek/deepseek-flash`.
