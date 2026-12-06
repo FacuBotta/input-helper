@@ -4,7 +4,7 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 
 ## Estado actual
 
-- **Incremento 1 (MVP con Ollama) y fase 2a (ajustes persistidos): implementados y aprobados por revisión.**
+- **Incremento 1 (MVP), fase 2a (ajustes persistidos) y fase 2b (OpenAI-compatible + llavero): implementados y aprobados por revisión.**
   - Funcionalidad: pegar texto, **Ortografía** / **Estilo y gramática** / **Traducir** (origen autodetectado, destino elegido: es/en/fr/de/it/pt), elegir modelo instalado en Ollama, panel de **Ajustes** (URL, modelo default, timeout, persistidos en el directorio de config de la app), resultado editable y copia al portapapeles.
   - Commits principales: `a06f93e` (MVP), `b6936a0` (fix B1 + mejoras), `5260dc4` (selector de modelo), `4ecaa96` (settings persistidos + default `gemma3:4b`), `0cb5d26` (endurecimiento de validación y precedencia). Docs: `d9623bd`, `ade2648`. Árbol limpio en `main`, remoto `origin` (GitHub).
 - **Fase 2b (proveedor OpenAI-compatible + API key en llavero) implementada:** routing por `settings.provider`, cliente chat completions, y la API key se guarda en el **llavero del SO** (keyring `sync-secret-service` + `crypto-rust`; servicio `com.facubotta.inputhelper`, cuenta `openai`). Comandos `save_api_key`/`has_api_key`/`clear_api_key`; resolución **env `INPUT_HELPER_OPENAI_API_KEY` > llavero**; la clave nunca llega a la UI ni a `settings.json`. Incluye retoques de la revisión 2b1 (mensaje de modelo, `Debug` redactado, validación de base URL de env, texto de barra OpenAI).
