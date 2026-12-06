@@ -28,20 +28,15 @@ body {
   max-width: 900px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 2rem;
+  padding: 1.25rem 1.25rem 1.5rem;
 }
 
-.app-header h1 {
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.subtitle {
-  margin: 0.25rem 0 0;
-  font-size: 0.9rem;
-  color: #5c5c66;
+/* Barra superior compacta: acciones + ⚙ (sin título ni subtítulo). */
+.action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .panel {
@@ -84,13 +79,6 @@ body {
   opacity: 0.65;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .action-button {
   padding: 0.55rem 1rem;
   border: 1px solid transparent;
@@ -99,6 +87,7 @@ body {
   color: #ffffff;
   font: inherit;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
@@ -117,7 +106,6 @@ body {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  margin-left: auto;
   padding-left: 0.6rem;
   border-left: 1px solid #d4d4dc;
 }
@@ -130,26 +118,7 @@ body {
   color: #5c5c66;
 }
 
-.model-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.model-field {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.model-refresh {
-  padding: 0.4rem 0.6rem;
-  line-height: 1;
-}
-
-.language-field select,
-.model-field select {
+.language-field select {
   padding: 0.45rem 0.6rem;
   border: 1px solid #d4d4dc;
   border-radius: 8px;
@@ -158,39 +127,112 @@ body {
      texto debe ser oscuro fijo para que no desaparezca en tema oscuro. */
   color: #1b1b1f;
   font: inherit;
+  max-width: 100%;
 }
 
-.model-field select {
-  max-width: 100%;
-  min-width: 12rem;
+.language-field select:focus {
+  outline: 2px solid #396cd8;
+  outline-offset: -1px;
 }
 
 .settings-toggle {
   margin-left: auto;
+  flex: 0 0 auto;
   padding: 0.4rem 0.6rem;
   line-height: 1;
   font-size: 1.05rem;
 }
 
-.settings-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid #d4d4dc;
-  border-radius: 10px;
-  background-color: #ffffff;
+/* --- Sidebar de ajustes (fijo, no participa del layout) --- */
+
+.settings-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background-color: rgba(12, 12, 16, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
 }
 
-.settings-grid {
+.settings-scrim.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.settings-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+  flex-direction: column;
+  width: min(360px, 90vw);
+  max-width: 100%;
+  border-left: 1px solid #d4d4dc;
+  background-color: #ffffff;
+  color: inherit;
+  box-shadow: -10px 0 28px rgba(15, 15, 20, 0.18);
+  transform: translateX(100%);
+  visibility: hidden;
+  /* La visibilidad se retrasa hasta que termina la salida. */
+  transition:
+    transform 200ms ease,
+    visibility 0s linear 200ms;
+}
+
+.settings-sidebar.is-open {
+  transform: translateX(0);
+  visibility: visible;
+  transition:
+    transform 200ms ease,
+    visibility 0s linear 0s;
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #e2e2e8;
+}
+
+.sidebar-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-close {
+  padding: 0.25rem 0.6rem;
+  line-height: 1;
+  font-size: 1.15rem;
+}
+
+.sidebar-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.sidebar-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid #e2e2e8;
 }
 
 .settings-field {
   display: flex;
-  flex: 1 1 12rem;
   flex-direction: column;
   gap: 0.3rem;
   min-width: 0;
@@ -203,6 +245,7 @@ body {
   background-color: #ffffff;
   color: inherit;
   font: inherit;
+  min-width: 0;
 }
 
 .settings-field select {
@@ -213,6 +256,7 @@ body {
   /* Igual que en la barra: el select nativo se dibuja claro; texto oscuro fijo. */
   color: #1b1b1f;
   font: inherit;
+  min-width: 0;
 }
 
 .settings-field input:focus,
@@ -226,17 +270,27 @@ body {
   opacity: 0.65;
 }
 
-.provider-info {
+.model-select-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-width: 0;
-  margin: 0;
-  font-size: 0.9rem;
 }
 
-.provider-info span:last-child {
-  overflow-wrap: anywhere;
+.model-select-row select {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.model-refresh {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.6rem;
+  line-height: 1;
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #5c5c66;
 }
 
 .provider-note {
@@ -275,18 +329,6 @@ body {
 
 .api-key-state-error {
   color: #c0342b;
-}
-
-.settings-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.language-field select:focus,
-.model-field select:focus {
-  outline: 2px solid #396cd8;
-  outline-offset: -1px;
 }
 
 .result-footer {
@@ -331,22 +373,30 @@ body {
     background-color: #232328;
   }
 
-  .subtitle,
   .panel-label,
   .status,
   .language-field,
-  .provider-note {
+  .provider-note,
+  .field-hint {
     color: #a7a7b4;
   }
 
   .text-area,
   .language-field select,
-  .model-field select,
   .settings-field input,
   .settings-field select,
-  .settings-panel {
+  .settings-sidebar {
     border-color: #3d3d46;
     background-color: #1b1b20;
+  }
+
+  .sidebar-header,
+  .sidebar-footer {
+    border-color: #3d3d46;
+  }
+
+  .settings-scrim {
+    background-color: rgba(0, 0, 0, 0.55);
   }
 
   .provider-note code {
@@ -367,5 +417,25 @@ body {
 
   .status-success {
     color: #74d9a0;
+  }
+}
+
+/* Ventanas angostas: la barra envuelve sin desbordar y el sidebar no corta. */
+@media (max-width: 560px) {
+  .app {
+    padding: 1rem 0.9rem 1.25rem;
+  }
+
+  .translate-group {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .settings-toggle {
+    margin-left: auto;
+  }
+
+  .settings-sidebar {
+    width: min(360px, 100vw);
   }
 }

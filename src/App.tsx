@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import "./App.css";
@@ -36,12 +36,13 @@ interface AppSettings {
 
 /**
  * Formulario de ajustes. Los timeouts se editan como texto para no perder lo
- * tipeado; cada proveedor conserva sus propios campos.
+ * tipeado; cada proveedor conserva sus propios campos. El modelo de Ollama no
+ * vive acá: el selector de modelos instalados (`selectedModel`) es la única
+ * fuente de verdad y Guardar lo persiste como default.
  */
 interface SettingsForm {
   provider: string;
   ollamaUrl: string;
-  ollamaModel: string;
   ollamaTimeout: string;
   openaiBaseUrl: string;
   openaiModel: string;
@@ -94,7 +95,6 @@ function settingsToForm(settings: AppSettings): SettingsForm {
   return {
     provider: settings.provider,
     ollamaUrl: settings.ollama.url,
-    ollamaModel: settings.ollama.model,
     ollamaTimeout: String(settings.ollama.timeoutSecs),
     openaiBaseUrl: settings.openai.baseUrl,
     openaiModel: settings.openai.model,
@@ -140,6 +140,11 @@ function App() {
   const [copying, setCopying] = useState(false);
 
   const busy = pending !== null;
+
+  /** Botón ⚙ y primer campo del sidebar, para devolver y tomar el foco. */
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const providerSelectRef = useRef<HTMLSelectElement>(null);
+  const settingsOpenRef = useRef(false);
 
   /** Proveedor efectivo guardado y el que se está editando en el panel. */
   const activeProvider = isOpenAiProvider(settings.provider) ? "openai" : "ollama";
@@ -300,12 +305,58 @@ function App() {
     }
   }
 
-  function cancelSettings() {
+  /** Cierra el sidebar descartando los cambios sin guardar. */
+  const cancelSettings = useCallback(() => {
     setSettingsForm(settingsToForm(settings));
+    // El modelo elegido sin guardar se descarta: vuelve al default persistido
+    // si está instalado (si no, se conserva la selección vigente para no dejar
+    // el selector apuntando a un modelo inexistente).
+    setSelectedModel((current) =>
+      models.some((model) => model.name === settings.ollama.model)
+        ? settings.ollama.model
+        : current,
+    );
     setApiKeyInput("");
     setApiKeyState("unknown");
     setSettingsOpen(false);
-  }
+  }, [settings, models]);
+
+  // Al abrir, el foco va al primer campo; al cerrar vuelve al botón ⚙.
+  useEffect(() => {
+    if (settingsOpen) {
+      providerSelectRef.current?.focus();
+    } else if (settingsOpenRef.current) {
+      settingsButtonRef.current?.focus();
+    }
+    settingsOpenRef.current = settingsOpen;
+  }, [settingsOpen]);
+
+  // Escape cierra el sidebar sin guardar.
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelSettings();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, cancelSettings]);
+
+  // Con el sidebar abierto la página de fondo no scrollea.
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [settingsOpen]);
 
   /** Consulta al llavero si hay clave, sin traerla a la UI. */
   async function refreshApiKeyState() {
@@ -379,14 +430,20 @@ function App() {
     // Validación por proveedor: sólo los campos del proveedor activo bloquean
     // el guardado (el backend revalida URL y formato).
     const provider = isOpenAiProvider(settingsForm.provider) ? "openai" : "ollama";
+    // El selector de modelos instalados es la fuente de verdad; si la lista no
+    // se pudo cargar se conserva el default ya persistido.
+    const ollamaModel = selectedModel.trim() || settings.ollama.model.trim();
 
     if (provider === "ollama") {
       if (settingsForm.ollamaUrl.trim() === "") {
         setStatus({ kind: "error", text: "La URL de Ollama no puede estar vacía." });
         return;
       }
-      if (settingsForm.ollamaModel.trim() === "") {
-        setStatus({ kind: "error", text: "El modelo de Ollama no puede estar vacío." });
+      if (ollamaModel === "") {
+        setStatus({
+          kind: "error",
+          text: "Elegí un modelo instalado de Ollama antes de guardar.",
+        });
         return;
       }
       if (parseTimeout(settingsForm.ollamaTimeout) === null) {
@@ -424,7 +481,7 @@ function App() {
       provider,
       ollama: {
         url: settingsForm.ollamaUrl.trim(),
-        model: settingsForm.ollamaModel.trim(),
+        model: ollamaModel,
         timeoutSecs: parseTimeout(settingsForm.ollamaTimeout) ?? settings.ollama.timeoutSecs,
       },
       openai: {
@@ -460,220 +517,310 @@ function App() {
   }
 
   return (
-    <main className="app">
-      <header className="app-header">
-        <h1>Input Helper</h1>
-        <p className="subtitle">
-          Pegá un texto, elegí una acción y editá el resultado antes de copiarlo.
-        </p>
-      </header>
+    <>
+      <main className="app">
+        <header className="action-bar">
+          {ACTIONS.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              className="action-button"
+              disabled={busy}
+              onClick={() => run(action.id)}
+            >
+              {pending === action.id ? "Procesando…" : action.label}
+            </button>
+          ))}
 
-      <section className="model-bar">
-        {activeProvider === "openai" ? (
-          <p className="provider-info">
-            <span className="panel-label">Proveedor</span>
-            <span>
-              OpenAI-compatible ·{" "}
-              {settings.openai.model.trim() || "modelo sin configurar (definilo en Ajustes)"}
-            </span>
-          </p>
-        ) : (
-          <>
-            <label className="model-field" htmlFor="model-select">
-              <span className="panel-label">Modelo</span>
+          {/* El idioma destino sólo aplica a Traducir: van agrupados. */}
+          <div className="translate-group">
+            <button
+              type="button"
+              className="action-button"
+              disabled={busy}
+              onClick={() => run("translate")}
+            >
+              {pending === "translate" ? "Traduciendo…" : "Traducir"}
+            </button>
+            <label className="language-field" htmlFor="target-language">
+              a
               <select
-                id="model-select"
-                value={selectedModel}
-                onChange={(event) => setSelectedModel(event.currentTarget.value)}
-                disabled={busy || loadingModels || models.length === 0}
+                id="target-language"
+                value={targetLanguage}
+                onChange={(event) => setTargetLanguage(event.currentTarget.value)}
+                disabled={busy}
               >
-                {models.length === 0 && (
-                  <option value="">{loadingModels ? "Cargando…" : "Sin modelos"}</option>
-                )}
-                {models.map((model) => (
-                  <option key={model.name} value={model.name}>
-                    {model.name}
-                    {model.parameterSize ? ` · ${model.parameterSize}` : ""}
+                {LANGUAGES.map((language) => (
+                  <option key={language.code} value={language.code}>
+                    {language.label}
                   </option>
                 ))}
               </select>
             </label>
+          </div>
+
+          <button
+            ref={settingsButtonRef}
+            type="button"
+            className="ghost-button settings-toggle"
+            onClick={() => (settingsOpen ? cancelSettings() : openSettings())}
+            disabled={busy}
+            aria-label="Ajustes"
+            aria-expanded={settingsOpen}
+            aria-controls="settings-sidebar"
+            title="Ajustes"
+          >
+            ⚙
+          </button>
+        </header>
+
+        <section className="panel">
+          <label className="panel-label" htmlFor="input-text">
+            Texto de entrada
+          </label>
+          <textarea
+            id="input-text"
+            className="text-area"
+            value={input}
+            onChange={(event) => setInput(event.currentTarget.value)}
+            placeholder="Pegá acá el texto que querés corregir o traducir…"
+            spellCheck={false}
+            disabled={busy}
+          />
+        </section>
+
+        <section className="panel">
+          <label className="panel-label" htmlFor="result-text">
+            Resultado (editable)
+          </label>
+          <textarea
+            id="result-text"
+            className="text-area"
+            value={result}
+            onChange={(event) => setResult(event.currentTarget.value)}
+            placeholder="El resultado va a aparecer acá…"
+            spellCheck={false}
+          />
+          <div className="result-footer">
             <button
               type="button"
-              className="ghost-button model-refresh"
-              onClick={() => void loadModels(settings.ollama.model)}
-              disabled={busy || loadingModels}
-              aria-label="Actualizar lista de modelos"
-              title="Actualizar lista de modelos"
+              className="ghost-button"
+              disabled={busy || copying || result.trim() === ""}
+              onClick={copyResult}
             >
-              {loadingModels ? "…" : "⟳"}
+              {copying ? "Copiando…" : "Copiar"}
             </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="ghost-button settings-toggle"
-          onClick={() => (settingsOpen ? cancelSettings() : openSettings())}
-          disabled={busy}
-          aria-label="Ajustes"
-          aria-expanded={settingsOpen}
-          title="Ajustes"
-        >
-          ⚙
-        </button>
-      </section>
-
-      {settingsOpen && (
-        <section className="settings-panel" aria-label="Ajustes de la conexión">
-          <div className="settings-grid">
-            <label className="settings-field" htmlFor="settings-provider">
-              <span className="panel-label">Proveedor</span>
-              <select
-                id="settings-provider"
-                value={formProvider}
-                onChange={(event) => {
-                  const provider = event.currentTarget.value;
-                  setSettingsForm((current) => ({ ...current, provider }));
-                  setApiKeyState("unknown");
-                  if (isOpenAiProvider(provider)) {
-                    // Al pasar a OpenAI-compatible se consulta el llavero para
-                    // no dejar el estado de la clave sin resolver.
-                    void refreshApiKeyState();
-                  }
-                }}
-                disabled={savingSettings}
-              >
-                <option value="ollama">Ollama</option>
-                <option value="openai">OpenAI-compatible</option>
-              </select>
-            </label>
-            {formProvider === "ollama" ? (
-              <>
-                <label className="settings-field" htmlFor="settings-ollama-url">
-                  <span className="panel-label">URL de Ollama</span>
-                  <input
-                    id="settings-ollama-url"
-                    type="text"
-                    value={settingsForm.ollamaUrl}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        ollamaUrl: event.currentTarget.value,
-                      }))
-                    }
-                    placeholder="http://127.0.0.1:11434"
-                    spellCheck={false}
-                    disabled={savingSettings}
-                  />
-                </label>
-                <label className="settings-field" htmlFor="settings-ollama-model">
-                  <span className="panel-label">Modelo default</span>
-                  <input
-                    id="settings-ollama-model"
-                    type="text"
-                    value={settingsForm.ollamaModel}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        ollamaModel: event.currentTarget.value,
-                      }))
-                    }
-                    placeholder="gemma3:4b"
-                    spellCheck={false}
-                    disabled={savingSettings}
-                  />
-                </label>
-                <label className="settings-field" htmlFor="settings-ollama-timeout">
-                  <span className="panel-label">Timeout (seg)</span>
-                  <input
-                    id="settings-ollama-timeout"
-                    type="number"
-                    min={5}
-                    max={600}
-                    step={1}
-                    value={settingsForm.ollamaTimeout}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        ollamaTimeout: event.currentTarget.value,
-                      }))
-                    }
-                    disabled={savingSettings}
-                  />
-                </label>
-              </>
-            ) : (
-              <>
-                <label className="settings-field" htmlFor="settings-openai-url">
-                  <span className="panel-label">Base URL</span>
-                  <input
-                    id="settings-openai-url"
-                    type="text"
-                    value={settingsForm.openaiBaseUrl}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        openaiBaseUrl: event.currentTarget.value,
-                      }))
-                    }
-                    placeholder="https://api.openai.com/v1"
-                    spellCheck={false}
-                    disabled={savingSettings}
-                  />
-                </label>
-                <label className="settings-field" htmlFor="settings-openai-model">
-                  <span className="panel-label">Modelo</span>
-                  <input
-                    id="settings-openai-model"
-                    type="text"
-                    value={settingsForm.openaiModel}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        openaiModel: event.currentTarget.value,
-                      }))
-                    }
-                    placeholder="gpt-4o-mini"
-                    spellCheck={false}
-                    disabled={savingSettings}
-                  />
-                </label>
-                <label className="settings-field" htmlFor="settings-openai-timeout">
-                  <span className="panel-label">Timeout (seg)</span>
-                  <input
-                    id="settings-openai-timeout"
-                    type="number"
-                    min={5}
-                    max={600}
-                    step={1}
-                    value={settingsForm.openaiTimeout}
-                    onChange={(event) =>
-                      setSettingsForm((current) => ({
-                        ...current,
-                        openaiTimeout: event.currentTarget.value,
-                      }))
-                    }
-                    disabled={savingSettings}
-                  />
-                </label>
-                <label className="settings-field" htmlFor="settings-openai-key">
-                  <span className="panel-label">API key</span>
-                  <input
-                    id="settings-openai-key"
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(event) => setApiKeyInput(event.currentTarget.value)}
-                    placeholder="sk-…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={savingSettings || apiKeyBusy}
-                  />
-                </label>
-              </>
-            )}
           </div>
-          {formProvider === "openai" && (
+        </section>
+
+        <p className={`status status-${status.kind}`} role="status" aria-live="polite">
+          {status.text}
+        </p>
+      </main>
+
+      {/* Scrim detrás del sidebar: cubre la página y cierra al hacer click. */}
+      <div
+        className={`settings-scrim${settingsOpen ? " is-open" : ""}`}
+        onClick={cancelSettings}
+        aria-hidden="true"
+      />
+
+      {/*
+        Sidebar fijo (no participa del layout): entra y sale con translateX.
+        Queda montado siempre para animar la salida; cerrado es `inert` y
+        `aria-hidden`, así no entra al orden de tabulación.
+      */}
+      <aside
+        id="settings-sidebar"
+        className={`settings-sidebar${settingsOpen ? " is-open" : ""}`}
+        role="dialog"
+        aria-modal={settingsOpen ? true : undefined}
+        aria-label="Ajustes"
+        aria-hidden={!settingsOpen}
+        inert={!settingsOpen}
+      >
+        <div className="sidebar-header">
+          <h2>Ajustes</h2>
+          <button
+            type="button"
+            className="ghost-button sidebar-close"
+            onClick={cancelSettings}
+            aria-label="Cerrar ajustes"
+            title="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="sidebar-body">
+          <label className="settings-field" htmlFor="settings-provider">
+            <span className="panel-label">Proveedor</span>
+            <select
+              ref={providerSelectRef}
+              id="settings-provider"
+              value={formProvider}
+              onChange={(event) => {
+                const provider = event.currentTarget.value;
+                setSettingsForm((current) => ({ ...current, provider }));
+                setApiKeyState("unknown");
+                if (isOpenAiProvider(provider)) {
+                  // Al pasar a OpenAI-compatible se consulta el llavero para
+                  // no dejar el estado de la clave sin resolver.
+                  void refreshApiKeyState();
+                } else if (selectedModel === "" && models.length === 0 && !loadingModels) {
+                  // Al volver a Ollama sin lista cargada se pide ahora, así el
+                  // selector de modelos no queda vacío.
+                  void loadModels(settings.ollama.model);
+                }
+              }}
+              disabled={savingSettings}
+            >
+              <option value="ollama">Ollama</option>
+              <option value="openai">OpenAI-compatible</option>
+            </select>
+          </label>
+
+          {formProvider === "ollama" ? (
             <>
+              <label className="settings-field" htmlFor="settings-ollama-url">
+                <span className="panel-label">URL de Ollama</span>
+                <input
+                  id="settings-ollama-url"
+                  type="text"
+                  value={settingsForm.ollamaUrl}
+                  onChange={(event) =>
+                    setSettingsForm((current) => ({
+                      ...current,
+                      ollamaUrl: event.currentTarget.value,
+                    }))
+                  }
+                  placeholder="http://127.0.0.1:11434"
+                  spellCheck={false}
+                  disabled={savingSettings}
+                />
+              </label>
+              <div className="settings-field">
+                <label className="panel-label" htmlFor="settings-ollama-model">
+                  Modelo instalado
+                </label>
+                <div className="model-select-row">
+                  <select
+                    id="settings-ollama-model"
+                    value={selectedModel}
+                    onChange={(event) => setSelectedModel(event.currentTarget.value)}
+                    disabled={busy || savingSettings || loadingModels || models.length === 0}
+                  >
+                    {models.length === 0 && (
+                      <option value="">{loadingModels ? "Cargando…" : "Sin modelos"}</option>
+                    )}
+                    {models.map((model) => (
+                      <option key={model.name} value={model.name}>
+                        {model.name}
+                        {model.parameterSize ? ` · ${model.parameterSize}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="ghost-button model-refresh"
+                    onClick={() => void loadModels(settings.ollama.model)}
+                    disabled={busy || savingSettings || loadingModels}
+                    aria-label="Actualizar lista de modelos"
+                    title="Actualizar lista de modelos"
+                  >
+                    {loadingModels ? "…" : "⟳"}
+                  </button>
+                </div>
+                <p className="field-hint">
+                  El modelo elegido se usa para procesar y Guardar lo deja como default.
+                </p>
+              </div>
+              <label className="settings-field" htmlFor="settings-ollama-timeout">
+                <span className="panel-label">Timeout (seg)</span>
+                <input
+                  id="settings-ollama-timeout"
+                  type="number"
+                  min={5}
+                  max={600}
+                  step={1}
+                  value={settingsForm.ollamaTimeout}
+                  onChange={(event) =>
+                    setSettingsForm((current) => ({
+                      ...current,
+                      ollamaTimeout: event.currentTarget.value,
+                    }))
+                  }
+                  disabled={savingSettings}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="settings-field" htmlFor="settings-openai-url">
+                <span className="panel-label">Base URL</span>
+                <input
+                  id="settings-openai-url"
+                  type="text"
+                  value={settingsForm.openaiBaseUrl}
+                  onChange={(event) =>
+                    setSettingsForm((current) => ({
+                      ...current,
+                      openaiBaseUrl: event.currentTarget.value,
+                    }))
+                  }
+                  placeholder="https://api.openai.com/v1"
+                  spellCheck={false}
+                  disabled={savingSettings}
+                />
+              </label>
+              <label className="settings-field" htmlFor="settings-openai-model">
+                <span className="panel-label">Modelo</span>
+                <input
+                  id="settings-openai-model"
+                  type="text"
+                  value={settingsForm.openaiModel}
+                  onChange={(event) =>
+                    setSettingsForm((current) => ({
+                      ...current,
+                      openaiModel: event.currentTarget.value,
+                    }))
+                  }
+                  placeholder="gpt-4o-mini"
+                  spellCheck={false}
+                  disabled={savingSettings}
+                />
+              </label>
+              <label className="settings-field" htmlFor="settings-openai-timeout">
+                <span className="panel-label">Timeout (seg)</span>
+                <input
+                  id="settings-openai-timeout"
+                  type="number"
+                  min={5}
+                  max={600}
+                  step={1}
+                  value={settingsForm.openaiTimeout}
+                  onChange={(event) =>
+                    setSettingsForm((current) => ({
+                      ...current,
+                      openaiTimeout: event.currentTarget.value,
+                    }))
+                  }
+                  disabled={savingSettings}
+                />
+              </label>
+              <label className="settings-field" htmlFor="settings-openai-key">
+                <span className="panel-label">API key</span>
+                <input
+                  id="settings-openai-key"
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(event) => setApiKeyInput(event.currentTarget.value)}
+                  placeholder="sk-…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={savingSettings || apiKeyBusy}
+                />
+              </label>
               <div className="api-key-actions">
                 <button
                   type="button"
@@ -711,111 +858,28 @@ function App() {
               </p>
             </>
           )}
-          <div className="settings-actions">
-            <button
-              type="button"
-              className="action-button"
-              onClick={() => void saveSettings()}
-              disabled={savingSettings}
-            >
-              {savingSettings ? "Guardando…" : "Guardar"}
-            </button>
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={cancelSettings}
-              disabled={savingSettings}
-            >
-              Cancelar
-            </button>
-          </div>
-        </section>
-      )}
-
-      <section className="panel">
-        <label className="panel-label" htmlFor="input-text">
-          Texto de entrada
-        </label>
-        <textarea
-          id="input-text"
-          className="text-area"
-          value={input}
-          onChange={(event) => setInput(event.currentTarget.value)}
-          placeholder="Pegá acá el texto que querés corregir o traducir…"
-          spellCheck={false}
-          disabled={busy}
-        />
-      </section>
-
-      <section className="actions">
-        {ACTIONS.map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            className="action-button"
-            disabled={busy}
-            onClick={() => run(action.id)}
-          >
-            {pending === action.id ? "Procesando…" : action.label}
-          </button>
-        ))}
-
-        {/* El idioma destino sólo aplica a Traducir: van agrupados. */}
-        <div className="translate-group">
-          <button
-            type="button"
-            className="action-button"
-            disabled={busy}
-            onClick={() => run("translate")}
-          >
-            {pending === "translate" ? "Traduciendo…" : "Traducir"}
-          </button>
-          <label className="language-field" htmlFor="target-language">
-            a
-            <select
-              id="target-language"
-              value={targetLanguage}
-              onChange={(event) => setTargetLanguage(event.currentTarget.value)}
-              disabled={busy}
-            >
-              {LANGUAGES.map((language) => (
-                <option key={language.code} value={language.code}>
-                  {language.label}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
-      </section>
 
-      <section className="panel">
-        <label className="panel-label" htmlFor="result-text">
-          Resultado (editable)
-        </label>
-        <textarea
-          id="result-text"
-          className="text-area"
-          value={result}
-          onChange={(event) => setResult(event.currentTarget.value)}
-          placeholder="El resultado va a aparecer acá…"
-          spellCheck={false}
-        />
-        <div className="result-footer">
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="action-button"
+            onClick={() => void saveSettings()}
+            disabled={savingSettings}
+          >
+            {savingSettings ? "Guardando…" : "Guardar"}
+          </button>
           <button
             type="button"
             className="ghost-button"
-            disabled={busy || copying || result.trim() === ""}
-            onClick={copyResult}
+            onClick={cancelSettings}
+            disabled={savingSettings}
           >
-            {copying ? "Copiando…" : "Copiar"}
+            Cancelar
           </button>
         </div>
-      </section>
-
-      <p className={`status status-${status.kind}`} role="status" aria-live="polite">
-        {status.text}
-      </p>
-    </main>
+      </aside>
+    </>
   );
 }
 
