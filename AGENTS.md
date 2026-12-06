@@ -3,12 +3,13 @@
 Desktop text assistant for Linux/Wayland: paste text, run **Orthography**, **Style & Grammar**, or **Translate** (source language auto-detected, target chosen by the user), edit the result in the output area, copy it to the clipboard.
 **Ollama** is the default backend; additional providers with stored credentials are configurable.
 
-## Status: MVP implemented (Ollama), UI not verified live
+## Status: MVP + persisted settings implemented (Ollama), UI not fully verified live
 
-- Git repo on `main`. Scaffolded from `create-tauri-app` (React 19 + TypeScript 6 + Vite 8, npm); `src-tauri/` is Tauri 2, cargo package `input-helper`, lib `input_helper_lib`, identifier `com.facubotta.inputhelper`.
+- Git repo on `main` (remote `origin` → GitHub FacuBotta/input-helper). Scaffolded from `create-tauri-app` (React 19 + TypeScript 6 + Vite 8, npm); `src-tauri/` is Tauri 2, cargo package `input-helper`, lib `input_helper_lib`, identifier `com.facubotta.inputhelper`.
 - Increment 1 (MVP with Ollama) is **implemented**: three actions (orthography, style & grammar, translate with a user-chosen target language), strict prompts and output cleaning live in Rust, editable result area with clipboard copy, and the `process_text` command wired to Ollama through `reqwest`. `greet` is kept as the IPC smoke test even though the UI no longer uses it.
-- Passing checks: `npx tsc --noEmit`, `npm run build`, `cd src-tauri && cargo check --all-targets`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, plus the `#[ignore]` real-Ollama test run.
-- **Not verified:** the UI in a live session (`npm run tauri dev` needs the graphical session) — layout, in-app states and clipboard copy are untested on screen.
+- Phase 2a (persisted settings) is **implemented**: a settings panel (Ollama URL, default model, timeout) stored in `app_config_dir()/settings.json` with atomic writes and validation; default model is now `gemma3:4b`; precedence is explicit model > env > settings > default.
+- Passing checks: `npx tsc --noEmit`, `npm run build`, `cd src-tauri && cargo check --all-targets`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, plus the `#[ignore]` real-Ollama test run.
+- **Not verified:** the settings panel and clipboard copy on screen; `app_config_dir` runtime path not exercised end-to-end. UI checks need the graphical session.
 - `.opencode/` holds versionable local OpenCode config (never credentials).
 
 ## Verified environment
@@ -16,7 +17,7 @@ Desktop text assistant for Linux/Wayland: paste text, run **Orthography**, **Sty
 - CachyOS (Arch-based, pacman). Node v26.14.0, npm 12.2.3 installed.
 - Rust toolchain installed via pacman: `cargo`/`rustc` 1.100.1, `clippy` and `rustfmt` in `/usr/bin`. `webkit2gtk-4.1` 2.54.4 present (`libsoup3`, `gtk+-3.0` also present).
   - `cargo check` and `npm run tauri dev` work now, but never report a Rust change as verified without running `cargo check`.
-- Ollama is already running at http://127.0.0.1:11434 with model `qwen3.8:latest` pulled (qwen35 family, 27.3B, Q4_K_M). Reuse it; do not start a second daemon or pull another model.
+- Ollama is already running at http://127.0.0.1:11434 with `gemma3:4b` (3.9B, default), `qwen2.5:3b`, `qwen3:latest`, `qwen3:14b` and `qwen3.8:latest` pulled. Reuse it; do not start a second daemon or pull models without asking.
 - Session is Wayland (`XDG_SESSION_TYPE=wayland`, `WAYLAND_DISPLAY=wayland-1`) under Hyprland (`HYPRLAND_INSTANCE_SIGNATURE` set). `wl-copy`/`wl-paste` are installed; `xclip` is not — clipboard code must use wl-clipboard or the Tauri clipboard plugin, never xclip.
 - Frontend-only checks: `npx tsc --noEmit` and `npm run build` (no Rust needed).
 
