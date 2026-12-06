@@ -518,7 +518,7 @@ function App() {
 
   return (
     <>
-      <main className="app">
+      <main className="app" inert={settingsOpen}>
         <header className="action-bar">
           {ACTIONS.map((action) => (
             <button
@@ -667,9 +667,9 @@ function App() {
                   // Al pasar a OpenAI-compatible se consulta el llavero para
                   // no dejar el estado de la clave sin resolver.
                   void refreshApiKeyState();
-                } else if (selectedModel === "" && models.length === 0 && !loadingModels) {
-                  // Al volver a Ollama sin lista cargada se pide ahora, así el
-                  // selector de modelos no queda vacío.
+                } else if (selectedModel === "" && !loadingModels) {
+                  // Al volver a Ollama sin modelo seleccionado (p. ej. tras
+                  // guardar con OpenAI) se recarga para no dejar el selector vacío.
                   void loadModels(settings.ollama.model);
                 }
               }}

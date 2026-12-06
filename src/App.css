@@ -140,7 +140,7 @@ body {
 
 .settings-toggle {
   position: absolute;
-  top: 0;
+  top: 0.4rem;
   right: 0;
   flex: 0 0 auto;
   padding: 0.4rem 0.6rem;
