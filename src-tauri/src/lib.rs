@@ -1,16 +1,22 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 // Públicos para que los tests de integración (`tests/*.rs`) puedan ejercitar
 // el cliente real. La UI sólo usa `process_text`, `list_models`,
-// `get_settings`, `save_settings`, `save_api_key`, `has_api_key` y
-// `clear_api_key`.
+// `get_settings`, `save_settings`, `save_api_key`, `has_api_key`,
+// `clear_api_key` y `take_selection_text`.
 pub mod config;
 pub mod credentials;
 pub mod openai;
 pub mod output;
 pub mod prompts;
 pub mod provider;
+pub mod selection;
 
 use serde::Deserialize;
+use tauri::{Emitter, Manager};
+
+/// Argumento del keybind de Hyprland: al arrancar con él se carga en el input
+/// la selección actual de Wayland.
+const FROM_SELECTION_FLAG: &str = "--from-selection";
 
 /// Proveedor efectivo según `settings.provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,11 +151,63 @@ async fn clear_api_key() -> Result<(), String> {
         .map_err(|err| format!("Error interno al borrar la API key: {err}"))?
 }
 
+/// Devuelve y limpia el texto leído de la selección (si hay). La UI lo invoca al
+/// montar y cada vez que recibe `selection-received`.
+#[tauri::command]
+fn take_selection_text(state: tauri::State<'_, selection::SelectionState>) -> Option<String> {
+    state.take()
+}
+
+/// Trae la ventana principal al frente (desminimiza, muestra y enfoca). En
+/// Wayland el tamaño/posición los decide el compositor: ver reglas de Hyprland
+/// en el README.
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Guarda el texto pendiente y avisa a la UI. Sin texto no hay evento: el input
+/// conserva lo que tenía.
+fn publish_selection(app: &tauri::AppHandle, text: Option<String>) {
+    let Some(text) = text else {
+        return;
+    };
+    app.state::<selection::SelectionState>().set(text);
+    if let Err(err) = app.emit(selection::SELECTION_EVENT, ()) {
+        eprintln!(
+            "input-helper: no se pudo emitir {}: {err}",
+            selection::SELECTION_EVENT
+        );
+    }
+}
+
+/// Lee la selección actual y la deja pendiente para la UI.
+fn deliver_selection(app: &tauri::AppHandle) {
+    publish_selection(app, selection::read_selection());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Debe ser el primer plugin: si ya hay una instancia, ésta recibe el
+        // evento (y sus argumentos) y el segundo proceso termina sin abrir
+        // otra ventana.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // La lectura puede bloquear (espera al compositor) y el foco debe
+            // ocurrir después: se hace fuera del hilo principal.
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let text = selection::read_selection();
+                focus_main_window(&app);
+                publish_selection(&app, text);
+            });
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(selection::SelectionState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             process_text,
@@ -158,8 +216,18 @@ pub fn run() {
             save_settings,
             save_api_key,
             has_api_key,
-            clear_api_key
+            clear_api_key,
+            take_selection_text
         ])
+        .setup(|app| {
+            // Primer arranque con el keybind: la selección queda pendiente para
+            // que la UI la tome al montar.
+            if std::env::args().any(|arg| arg == FROM_SELECTION_FLAG) {
+                deliver_selection(app.handle());
+                focus_main_window(app.handle());
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

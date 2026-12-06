@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import "./App.css";
+
+/** Evento que emite Rust cuando hay texto nuevo de la selección de Wayland. */
+const SELECTION_EVENT = "selection-received";
 
 /** Acciones soportadas por el comando `process_text` del backend. */
 type TextAction = "orthography" | "style" | "translate";
@@ -146,6 +150,38 @@ function App() {
   const providerSelectRef = useRef<HTMLSelectElement>(null);
   const settingsOpenRef = useRef(false);
 
+  /** Textarea de entrada: recibe el foco cuando llega una selección de Wayland. */
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  /**
+   * Toma el texto pendiente que dejó Rust (selección de Wayland vía
+   * `--from-selection` o single instance) y lo pone en el input con el cursor al
+   * final. `take_selection_text` limpia el pendiente, así que llamarlo de más es
+   * inofensivo. Sin texto no se toca nada ni se muestra estado.
+   */
+  const applySelection = useCallback(async () => {
+    let text: string | null = null;
+    try {
+      text = await invoke<string | null>("take_selection_text");
+    } catch {
+      // Diagnóstico sólo en Rust: un fallo de lectura no ensucia la UI.
+      return;
+    }
+    if (text === null || text.trim() === "") {
+      return;
+    }
+
+    setInput(text);
+    // El foco y el caret se aplican después del render con el nuevo valor.
+    requestAnimationFrame(() => {
+      const textarea = inputRef.current;
+      if (textarea) {
+        textarea.focus();
+        textarea.setSelectionRange(text.length, text.length);
+      }
+    });
+  }, []);
+
   /** Proveedor efectivo guardado y el que se está editando en el panel. */
   const activeProvider = isOpenAiProvider(settings.provider) ? "openai" : "ollama";
   const formProvider = isOpenAiProvider(settingsForm.provider) ? "openai" : "ollama";
@@ -243,6 +279,37 @@ function App() {
     };
     // Sólo al montar: las recargas son explícitas con el botón ⟳.
   }, [loadModels]);
+
+  /**
+   * Selección de Wayland: se toma la que pudo haber quedado pendiente antes de
+   * montar (primer arranque con `--from-selection`) e igual se escucha el evento
+   * que emite Rust cuando el keybind llega a la instancia ya abierta.
+   */
+  useEffect(() => {
+    void applySelection();
+
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    listen(SELECTION_EVENT, () => {
+      void applySelection();
+    })
+      .then((stop) => {
+        if (cancelled) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => {
+        // Sin listener la app sigue usable: la selección no es crítica.
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applySelection]);
 
   async function run(action: TextAction) {
     if (input.trim() === "") {
@@ -579,6 +646,7 @@ function App() {
             Texto de entrada
           </label>
           <textarea
+            ref={inputRef}
             id="input-text"
             className="text-area"
             value={input}

@@ -25,3 +25,28 @@ Requires Node + npm, Rust (`cargo`/`rustc`), `webkit2gtk-4.1`, `libsoup3`, and O
 
 The app UI is not implemented yet; the content is the Tauri template with its
 `greet` demo kept as an IPC smoke test.
+
+## Open with the selected text (Hyprland keybind)
+
+Global shortcuts do not work on Wayland, so the shortcut is a Hyprland bind that
+relaunches the binary with `--from-selection`. The app reads the **primary
+selection** with `wl-paste --primary --no-newline` (falls back to the regular
+clipboard) and puts it in the input with the cursor at the end. A single
+instance is enforced with `tauri-plugin-single-instance`: if the app is already
+open, the existing window is shown, unminimized and focused, and the text is
+loaded there — no second window.
+
+```conf
+# ~/.config/hypr/hyprland.conf
+bind = SUPER SHIFT, T, exec, /ruta/a/input-helper --from-selection
+windowrulev2 = float, class:^(input-helper)$
+windowrulev2 = size 40% 55%, class:^(input-helper)$
+windowrulev2 = center, class:^(input-helper)$
+```
+
+- Binary path: in dev it is `src-tauri/target/debug/input-helper`; in release it
+  is the installed bundle from `npm run tauri build` (AppImage, `.deb`, …).
+- The `windowrulev2` lines are optional: Wayland does not let an app position or
+  size its own window, so floating/size/center come from the compositor.
+- No text selected → the app opens (or focuses) with the input untouched; the
+  `wl-paste` failure is only reported on stderr.
