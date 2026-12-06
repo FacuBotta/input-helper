@@ -33,10 +33,13 @@ body {
 
 /* Barra superior compacta: acciones + ⚙ (sin título ni subtítulo). */
 .action-bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  /* Reserva el hueco del ⚙ absoluto para que no fuerce un salto de fila. */
+  padding-right: 2.9rem;
 }
 
 .panel {
@@ -136,7 +139,9 @@ body {
 }
 
 .settings-toggle {
-  margin-left: auto;
+  position: absolute;
+  top: 0;
+  right: 0;
   flex: 0 0 auto;
   padding: 0.4rem 0.6rem;
   line-height: 1;
@@ -429,10 +434,6 @@ body {
   .translate-group {
     padding-left: 0;
     border-left: none;
-  }
-
-  .settings-toggle {
-    margin-left: auto;
   }
 
   .settings-sidebar {
