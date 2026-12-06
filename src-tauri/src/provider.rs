@@ -94,10 +94,11 @@ pub fn resolve_ollama_config(
     .unwrap_or(DEFAULT_OLLAMA_MODEL)
     .to_string();
 
+    let in_range = |value: u64| (MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(&value);
     let timeout_secs = env
         .timeout_secs
-        .or(Some(settings.timeout_secs))
-        .filter(|value| (MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(value))
+        .filter(|value| in_range(*value))
+        .or(Some(settings.timeout_secs).filter(|value| in_range(*value)))
         .unwrap_or(DEFAULT_TIMEOUT_SECS);
 
     OllamaConfig {
@@ -133,11 +134,8 @@ impl OllamaClient {
         explicit_model: Option<&str>,
         settings: &crate::config::AppSettings,
     ) -> Result<Self, String> {
-        let config = resolve_ollama_config(
-            explicit_model,
-            &EnvOverrides::from_env(),
-            &settings.ollama,
-        );
+        let config =
+            resolve_ollama_config(explicit_model, &EnvOverrides::from_env(), &settings.ollama);
         Self::new(config)
     }
 
@@ -389,7 +387,8 @@ mod tests {
 
     #[test]
     fn resolve_usa_defaults_sin_env_ni_settings() {
-        let config = resolve_ollama_config(None, &EnvOverrides::default(), &OllamaSettings::default());
+        let config =
+            resolve_ollama_config(None, &EnvOverrides::default(), &OllamaSettings::default());
         assert_eq!(config.url, DEFAULT_OLLAMA_URL);
         assert_eq!(config.model, DEFAULT_OLLAMA_MODEL);
         assert_eq!(config.timeout.as_secs(), DEFAULT_TIMEOUT_SECS);
@@ -520,7 +519,8 @@ mod tests {
     fn parsea_tags_vacio_y_descarta_nombres_vacios() {
         assert!(parse_models(r#"{"models":[]}"#).unwrap().is_empty());
 
-        let raw = r#"{"models":[{"name":"  ","details":{"parameter_size":"1B"}},{"name":"llama3:8b"}]}"#;
+        let raw =
+            r#"{"models":[{"name":"  ","details":{"parameter_size":"1B"}},{"name":"llama3:8b"}]}"#;
         let models = parse_models(raw).expect("json válido");
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].name, "llama3:8b");
@@ -552,5 +552,34 @@ mod tests {
         };
         let config = resolve_ollama_config(None, &EnvOverrides::default(), &settings);
         assert_eq!(config.timeout.as_secs(), DEFAULT_TIMEOUT_SECS);
+    }
+
+    #[test]
+    fn resolve_ignora_timeout_de_env_fuera_de_rango_y_usa_settings() {
+        let settings = OllamaSettings {
+            timeout_secs: 60,
+            ..OllamaSettings::default()
+        };
+
+        for env_timeout in [MAX_TIMEOUT_SECS + 1, MIN_TIMEOUT_SECS - 1, u64::MAX] {
+            let env = EnvOverrides {
+                timeout_secs: Some(env_timeout),
+                ..EnvOverrides::default()
+            };
+            let config = resolve_ollama_config(None, &env, &settings);
+            assert_eq!(
+                config.timeout.as_secs(),
+                60,
+                "env {env_timeout} debía ignorarse en favor de settings"
+            );
+        }
+
+        // Un env válido sigue ganando sobre settings.
+        let env = EnvOverrides {
+            timeout_secs: Some(45),
+            ..EnvOverrides::default()
+        };
+        let config = resolve_ollama_config(None, &env, &settings);
+        assert_eq!(config.timeout.as_secs(), 45);
     }
 }

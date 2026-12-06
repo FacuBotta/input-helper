@@ -49,10 +49,7 @@ fn ollama_real_devuelve_texto_no_vacio() {
 #[ignore = "requiere Ollama real en INPUT_HELPER_OLLAMA_URL con modelos instalados"]
 fn ollama_real_lista_modelos() {
     let client = OllamaClient::from_env().expect("no se pudo crear el cliente de Ollama");
-    println!(
-        "Ollama: {} (timeout de listado 10 s)",
-        client.config().url
-    );
+    println!("Ollama: {} (timeout de listado 10 s)", client.config().url);
 
     let result = tauri::async_runtime::block_on(client.list_models());
 

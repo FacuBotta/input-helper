@@ -115,48 +115,59 @@ function App() {
    * Pide a Rust los modelos instalados y actualiza la selección vigente.
    * `preferredModel` es el modelo default persistido: si está instalado se
    * preselecciona, si no se cae a `PREFERRED_MODEL` y luego al primero.
+   * Con `forceSelection` (recién guardado el default) se ignora la selección
+   * previa y se aplica el default guardado, o el primero si no está instalado.
    */
-  const loadModels = useCallback(async (preferredModel?: string) => {
-    setLoadingModels(true);
-    try {
-      const available = await invoke<ModelInfo[]>("list_models");
-      setModels(available);
+  const loadModels = useCallback(
+    async (preferredModel?: string, forceSelection = false) => {
+      setLoadingModels(true);
+      try {
+        const available = await invoke<ModelInfo[]>("list_models");
+        setModels(available);
 
-      setStatus((current) =>
-        current.kind === "error" &&
-        (current.text.startsWith(MODELS_ERROR_PREFIX) ||
-          current.text.startsWith(MODELS_EMPTY_PREFIX))
-          ? { kind: "idle", text: "" }
-          : current,
-      );
+        setStatus((current) =>
+          current.kind === "error" &&
+          (current.text.startsWith(MODELS_ERROR_PREFIX) ||
+            current.text.startsWith(MODELS_EMPTY_PREFIX))
+            ? { kind: "idle", text: "" }
+            : current,
+        );
 
-      if (available.length === 0) {
-        setSelectedModel("");
+        if (available.length === 0) {
+          setSelectedModel("");
+          setStatus({
+            kind: "error",
+            text: `${MODELS_EMPTY_PREFIX}. Instalá uno con Ollama y volvé a actualizar.`,
+          });
+          return;
+        }
+
+        setSelectedModel((current) => {
+          if (
+            !forceSelection &&
+            current !== "" &&
+            available.some((model) => model.name === current)
+          ) {
+            return current;
+          }
+          const preferred =
+            available.find((model) => model.name === preferredModel) ??
+            (forceSelection
+              ? undefined
+              : available.find((model) => model.name === PREFERRED_MODEL));
+          return (preferred ?? available[0]).name;
+        });
+      } catch (error) {
         setStatus({
           kind: "error",
-          text: `${MODELS_EMPTY_PREFIX}. Instalá uno con Ollama y volvé a actualizar.`,
+          text: `${MODELS_ERROR_PREFIX}: ${error instanceof Error ? error.message : String(error)}`,
         });
-        return;
+      } finally {
+        setLoadingModels(false);
       }
-
-      setSelectedModel((current) => {
-        if (current !== "" && available.some((model) => model.name === current)) {
-          return current;
-        }
-        const preferred =
-          available.find((model) => model.name === preferredModel) ??
-          available.find((model) => model.name === PREFERRED_MODEL);
-        return (preferred ?? available[0]).name;
-      });
-    } catch (error) {
-      setStatus({
-        kind: "error",
-        text: `${MODELS_ERROR_PREFIX}: ${error instanceof Error ? error.message : String(error)}`,
-      });
-    } finally {
-      setLoadingModels(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -246,16 +257,16 @@ function App() {
 
   async function saveSettings() {
     const timeout = Number(settingsForm.timeout.trim());
-    if (!Number.isInteger(timeout)) {
+    if (!Number.isInteger(timeout) || timeout < 5 || timeout > 600) {
       setStatus({
         kind: "error",
-        text: "El timeout debe ser un número entero de segundos.",
+        text: "El timeout debe ser un número entero de segundos entre 5 y 600.",
       });
       return;
     }
 
     const next: AppSettings = {
-      provider: "ollama",
+      provider: settings.provider,
       ollama: {
         url: settingsForm.url.trim(),
         model: settingsForm.model.trim(),
@@ -271,7 +282,8 @@ function App() {
       setSettingsForm(settingsToForm(next));
       setSettingsOpen(false);
       setStatus({ kind: "success", text: "Ajustes guardados." });
-      await loadModels(next.ollama.model);
+      // Recién guardado el default, la selección debe reflejarlo ya mismo.
+      await loadModels(next.ollama.model, true);
     } catch (error) {
       setStatus({
         kind: "error",

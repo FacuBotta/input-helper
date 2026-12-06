@@ -96,8 +96,10 @@ pub fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(SETTINGS_FILE))
 }
 
-/// Carga los ajustes guardados. Sin archivo, con JSON inválido o con un
-/// proveedor desconocido, devuelve los defaults: la app arranca igual.
+/// Carga los ajustes guardados. Sin archivo o con JSON inválido devuelve los
+/// defaults: la app arranca igual. No valida el contenido (eso ocurre al
+/// guardar, en [`validate`]): un archivo editado a mano se usa tal cual y la
+/// resolución de configuración normaliza lo que necesita.
 pub fn load(app: &tauri::AppHandle) -> AppSettings {
     let Ok(path) = settings_path(app) else {
         return AppSettings::default();
@@ -167,8 +169,9 @@ fn validate_http_url(label: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// Chequeo liviano de URL http(s) sin agregar dependencias: esquema, host no
-/// vacío y sin espacios.
+/// Chequeo liviano de URL http(s) sin agregar dependencias: esquema http/https,
+/// host no vacío, sin espacios, sin userinfo (un token nunca va en
+/// `settings.json`), sin query ni fragmento, y puerto (si lo hay) en 1..=65535.
 pub fn is_http_url(value: &str) -> bool {
     let value = value.trim();
     let rest = value
@@ -177,14 +180,55 @@ pub fn is_http_url(value: &str) -> bool {
     let Some(rest) = rest else {
         return false;
     };
-    if rest.is_empty() || rest.chars().any(char::is_whitespace) {
+    if rest.is_empty() || rest.contains(char::is_whitespace) || rest.contains('@') {
         return false;
     }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    !host.is_empty() && host != ":"
+    if rest.contains('?') || rest.contains('#') {
+        return false;
+    }
+
+    let authority = rest.split('/').next().unwrap_or_default();
+    let (valid_host, port) = if let Some(inner) = authority.strip_prefix('[') {
+        // IPv6 entre corchetes: `http://[::1]:11434`.
+        let Some((host, remainder)) = inner.split_once(']') else {
+            return false;
+        };
+        let host_ok = !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'));
+        let port = match remainder {
+            "" => None,
+            other => match other.strip_prefix(':') {
+                Some(port) => Some(port),
+                None => return false,
+            },
+        };
+        (host_ok, port)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (is_valid_host(host), Some(port)),
+            None => (is_valid_host(authority), None),
+        }
+    };
+
+    if !valid_host {
+        return false;
+    }
+
+    match port {
+        None => true,
+        Some(port) => port.parse::<u16>().is_ok_and(|port| port > 0),
+    }
+}
+
+/// Host "simple": letras, dígitos, guiones, puntos y guiones bajos. Excluye
+/// hosts vacíos y cualquier separador raro.
+fn is_valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
 }
 
 /// Escritura atómica: se escribe un temporal en el mismo directorio y se
@@ -211,12 +255,13 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
         .unwrap_or(SETTINGS_FILE);
     tmp.set_file_name(format!("{file_name}.tmp"));
 
-    fs::write(&tmp, contents).map_err(|err| {
-        format!(
+    if let Err(err) = fs::write(&tmp, contents) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
             "No se pudo escribir el archivo temporal de ajustes {}: {err}",
             tmp.display()
-        )
-    })?;
+        ));
+    }
 
     fs::rename(&tmp, path).map_err(|err| {
         let _ = fs::remove_file(&tmp);
@@ -338,7 +383,10 @@ mod tests {
             ..AppSettings::default()
         };
         let err = validate(&settings).unwrap_err();
-        assert!(err.contains("Proveedor inválido"), "error inesperado: {err}");
+        assert!(
+            err.contains("Proveedor inválido"),
+            "error inesperado: {err}"
+        );
 
         let settings = AppSettings {
             provider: "  OpenAI  ".to_string(),
@@ -352,11 +400,45 @@ mod tests {
         assert!(is_http_url("http://127.0.0.1:11434"));
         assert!(is_http_url("https://api.openai.com/v1"));
         assert!(is_http_url("http://localhost"));
+        assert!(is_http_url("http://localhost/"));
+        assert!(is_http_url("http://[::1]:11434"));
+        assert!(is_http_url("http://[2001:db8::1]/v1"));
         assert!(!is_http_url(""));
         assert!(!is_http_url("http://"));
         assert!(!is_http_url("http:// /v1"));
         assert!(!is_http_url("file:///tmp/x"));
         assert!(!is_http_url("api.openai.com"));
+        // Query/fragmento no tienen sentido para un endpoint base.
+        assert!(!is_http_url("http://127.0.0.1:11434/?x=1"));
+        assert!(!is_http_url("http://127.0.0.1:11434#frag"));
+    }
+
+    #[test]
+    fn is_http_url_rechaza_autoridades_invalidas() {
+        // Sin host real.
+        assert!(!is_http_url("http://:8080"));
+        assert!(!is_http_url("http:///v1"));
+        // Userinfo: un token nunca debe viajar en la URL guardada.
+        assert!(!is_http_url("http://user@:80"));
+        assert!(!is_http_url("http://user:pass@example.com"));
+        assert!(!is_http_url("http://token@127.0.0.1:11434"));
+        // Puerto fuera de rango o no numérico.
+        assert!(!is_http_url("http://host:99999"));
+        assert!(!is_http_url("http://host:0"));
+        assert!(!is_http_url("http://host:"));
+        assert!(!is_http_url("http://host:abc"));
+        assert!(!is_http_url("http://[::1]:99999"));
+        // Corchetes mal formados.
+        assert!(!is_http_url("http://[::1"));
+        assert!(!is_http_url("http://[]"));
+        assert!(!is_http_url("http://[::1]extra"));
+    }
+
+    #[test]
+    fn is_http_url_acepta_puertos_limite() {
+        assert!(is_http_url("http://host:1"));
+        assert!(is_http_url("http://host:65535"));
+        assert!(!is_http_url("http://host:65536"));
     }
 
     /// La escritura atómica no depende del directorio de config de la app: usa
