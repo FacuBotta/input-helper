@@ -39,7 +39,8 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 - Probar la UI en cada estado con una API key real cuando exista (el flujo con clave dummy ya se validó, y el cliente OpenAI-compatible se probó contra `/v1` de Ollama).
 - Cosmética menor: borrar `public/tauri.svg` huérfano; hardening del escape de `</texto>` en prompts; strip defensivo si el modelo ecoa `<texto>`; tests para `''` y `“”`.
 - Pulido opcional del atajo: `wait_timeout` también para `child.wait()` en `wl-paste` (hoy el deadline acota stdout, no la vida del hijo), `args_os` en `setup` para argv no-UTF8, tests de no-UTF8/stdout grande y nits de comentarios/README (intro "extra providers are planned").
-- Documentar keybind de Hyprland (atajos globales no funcionan en Wayland) y build release.
+- **Pendiente inmediato (usuario, para mañana)**: agregar el snippet de Hyprland de `README.md` a `~/.config/hypr/hyprland.conf` (`bind = SUPER SHIFT, T, exec, <binario> --from-selection` + `windowrulev2` opcionales) y probar el arranque en frío con el flag (app cerrada; la ruta single-instance ya está validada en vivo).
+- Build release (`npm run tauri build`) y probar el binario empaquetado.
 - Portabilidad: el llavero resuelve features por target (`cargo tree` confirma Linux/Windows/macOS), pero falta compilar de verdad en Windows/macOS (no hay toolchain aquí).
 
 ## Notas de entorno / sesión
