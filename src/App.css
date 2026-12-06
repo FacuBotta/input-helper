@@ -194,7 +194,8 @@ body {
   min-width: 0;
 }
 
-.settings-field input {
+.settings-field input,
+.settings-field select {
   padding: 0.45rem 0.6rem;
   border: 1px solid #d4d4dc;
   border-radius: 8px;
@@ -203,13 +204,42 @@ body {
   font: inherit;
 }
 
-.settings-field input:focus {
+.settings-field input:focus,
+.settings-field select:focus {
   outline: 2px solid #396cd8;
   outline-offset: -1px;
 }
 
-.settings-field input:disabled {
+.settings-field input:disabled,
+.settings-field select:disabled {
   opacity: 0.65;
+}
+
+.provider-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.provider-info span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.provider-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #5c5c66;
+}
+
+.provider-note code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 5px;
+  background-color: #eeeef2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.95em;
 }
 
 .settings-actions {
@@ -269,7 +299,8 @@ body {
   .subtitle,
   .panel-label,
   .status,
-  .language-field {
+  .language-field,
+  .provider-note {
     color: #a7a7b4;
   }
 
@@ -277,9 +308,14 @@ body {
   .language-field select,
   .model-field select,
   .settings-field input,
+  .settings-field select,
   .settings-panel {
     border-color: #3d3d46;
     background-color: #1b1b20;
+  }
+
+  .provider-note code {
+    background-color: #2c2c34;
   }
 
   .translate-group {

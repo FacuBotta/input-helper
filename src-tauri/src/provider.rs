@@ -299,8 +299,9 @@ impl OllamaClient {
     }
 }
 
-/// Recorta el body de error a un fragmento legible para diagnóstico.
-fn body_snippet(body: &str) -> String {
+/// Recorta el body de error a un fragmento legible para diagnóstico. Se
+/// comparte con el cliente OpenAI-compatible.
+pub(crate) fn body_snippet(body: &str) -> String {
     const MAX_CHARS: usize = 300;
     let single_line = body.split_whitespace().collect::<Vec<_>>().join(" ");
     if single_line.chars().count() <= MAX_CHARS {

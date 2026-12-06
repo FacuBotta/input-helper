@@ -11,7 +11,7 @@
 //! {
 //!   "provider": "ollama",
 //!   "ollama": { "url": "http://127.0.0.1:11434", "model": "gemma3:4b", "timeoutSecs": 180 },
-//!   "openai": { "baseUrl": "https://api.openai.com/v1", "model": "" }
+//!   "openai": { "baseUrl": "https://api.openai.com/v1", "model": "", "timeoutSecs": 120 }
 //! }
 //! ```
 
@@ -28,6 +28,7 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 180;
 pub const MIN_TIMEOUT_SECS: u64 = 5;
 pub const MAX_TIMEOUT_SECS: u64 = 600;
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+pub const DEFAULT_OPENAI_TIMEOUT_SECS: u64 = 120;
 
 const SETTINGS_FILE: &str = "settings.json";
 const PROVIDERS: [&str; 2] = ["ollama", "openai"];
@@ -57,6 +58,7 @@ impl Default for OllamaSettings {
 pub struct OpenAISettings {
     pub base_url: String,
     pub model: String,
+    pub timeout_secs: u64,
 }
 
 impl Default for OpenAISettings {
@@ -64,6 +66,7 @@ impl Default for OpenAISettings {
         Self {
             base_url: DEFAULT_OPENAI_BASE_URL.to_string(),
             model: String::new(),
+            timeout_secs: DEFAULT_OPENAI_TIMEOUT_SECS,
         }
     }
 }
@@ -154,6 +157,23 @@ pub fn validate(settings: &AppSettings) -> Result<(), String> {
     }
 
     validate_http_url("La base URL de OpenAI", &settings.openai.base_url)?;
+
+    // El proveedor OpenAI-compatible necesita modelo explícito: no hay un
+    // modelo por defecto razonable que sirva para cualquier endpoint.
+    if provider == "openai" {
+        if settings.openai.model.trim().is_empty() {
+            return Err(
+                "El modelo de OpenAI-compatible no puede estar vacío. Configurá uno en Ajustes (o definí INPUT_HELPER_OPENAI_MODEL)."
+                    .to_string(),
+            );
+        }
+        if !(MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(&settings.openai.timeout_secs) {
+            return Err(format!(
+                "El timeout de OpenAI-compatible debe estar entre {MIN_TIMEOUT_SECS} y {MAX_TIMEOUT_SECS} segundos (recibido {}).",
+                settings.openai.timeout_secs
+            ));
+        }
+    }
 
     Ok(())
 }
@@ -285,6 +305,8 @@ mod tests {
         assert_eq!(settings.ollama.timeout_secs, 180);
         assert_eq!(settings.openai.base_url, "https://api.openai.com/v1");
         assert!(settings.openai.model.is_empty());
+        assert_eq!(settings.openai.timeout_secs, 120);
+        assert_eq!(DEFAULT_OPENAI_TIMEOUT_SECS, 120);
     }
 
     #[test]
@@ -299,6 +321,7 @@ mod tests {
             openai: OpenAISettings {
                 base_url: "https://example.com/v1".to_string(),
                 model: "gpt-4o-mini".to_string(),
+                timeout_secs: 90,
             },
         };
 
@@ -306,7 +329,9 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&raw).expect("json válido");
         assert_eq!(value["ollama"]["timeoutSecs"], 42);
         assert_eq!(value["openai"]["baseUrl"], "https://example.com/v1");
+        assert_eq!(value["openai"]["timeoutSecs"], 90);
         assert!(value["ollama"].get("timeout_secs").is_none());
+        assert!(value["openai"].get("timeout_secs").is_none());
 
         assert_eq!(parse_settings(&raw), settings);
     }
@@ -326,6 +351,24 @@ mod tests {
         assert_eq!(settings.ollama.url, DEFAULT_OLLAMA_URL);
         assert_eq!(settings.ollama.timeout_secs, DEFAULT_TIMEOUT_SECS);
         assert_eq!(settings.openai.base_url, DEFAULT_OPENAI_BASE_URL);
+        assert_eq!(settings.openai.timeout_secs, DEFAULT_OPENAI_TIMEOUT_SECS);
+    }
+
+    /// Un `settings.json` de la fase 2a (sin `openai.timeoutSecs`) debe cargar
+    /// sin error y quedar utilizable con el nuevo default.
+    #[test]
+    fn settings_viejo_sin_timeout_de_openai_migra_al_default() {
+        let raw = r#"{
+            "provider": "openai",
+            "ollama": { "url": "http://127.0.0.1:11434", "model": "gemma3:4b", "timeoutSecs": 180 },
+            "openai": { "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini" }
+        }"#;
+
+        let settings = parse_settings(raw);
+        assert_eq!(settings.provider, "openai");
+        assert_eq!(settings.openai.model, "gpt-4o-mini");
+        assert_eq!(settings.openai.timeout_secs, DEFAULT_OPENAI_TIMEOUT_SECS);
+        assert!(validate(&settings).is_ok());
     }
 
     #[test]
@@ -377,6 +420,56 @@ mod tests {
     }
 
     #[test]
+    fn proveedor_openai_exige_modelo() {
+        let mut settings = AppSettings {
+            provider: "openai".to_string(),
+            ..AppSettings::default()
+        };
+        let err = validate(&settings).unwrap_err();
+        assert!(
+            err.contains("modelo") && err.contains("OpenAI"),
+            "error inesperado: {err}"
+        );
+
+        settings.openai.model = "gpt-4o-mini".to_string();
+        assert!(validate(&settings).is_ok());
+    }
+
+    #[test]
+    fn proveedor_openai_valida_timeout_y_base_url() {
+        let mut settings = AppSettings {
+            provider: "openai".to_string(),
+            ..AppSettings::default()
+        };
+        settings.openai.model = "gpt-4o-mini".to_string();
+
+        settings.openai.timeout_secs = 4;
+        let err = validate(&settings).unwrap_err();
+        assert!(err.contains("timeout"), "error inesperado: {err}");
+
+        settings.openai.timeout_secs = 601;
+        assert!(validate(&settings).is_err());
+
+        settings.openai.timeout_secs = MIN_TIMEOUT_SECS;
+        assert!(validate(&settings).is_ok());
+        settings.openai.timeout_secs = MAX_TIMEOUT_SECS;
+        assert!(validate(&settings).is_ok());
+
+        settings.openai.base_url = "api.openai.com".to_string();
+        let err = validate(&settings).unwrap_err();
+        assert!(err.contains("base URL"), "error inesperado: {err}");
+    }
+
+    /// Con provider=ollama los campos de OpenAI no bloquean el guardado (el
+    /// modelo vacío es el default y la base URL sigue validándose).
+    #[test]
+    fn proveedor_ollama_no_exige_modelo_de_openai() {
+        let settings = AppSettings::default();
+        assert!(settings.openai.model.is_empty());
+        assert!(validate(&settings).is_ok());
+    }
+
+    #[test]
     fn rechaza_proveedor_desconocido() {
         let settings = AppSettings {
             provider: "anthropic".to_string(),
@@ -390,6 +483,10 @@ mod tests {
 
         let settings = AppSettings {
             provider: "  OpenAI  ".to_string(),
+            openai: OpenAISettings {
+                model: "gpt-4o-mini".to_string(),
+                ..OpenAISettings::default()
+            },
             ..AppSettings::default()
         };
         assert!(validate(&settings).is_ok());

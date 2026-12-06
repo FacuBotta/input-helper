@@ -25,6 +25,7 @@ interface OllamaSettings {
 interface OpenAISettings {
   baseUrl: string;
   model: string;
+  timeoutSecs: number;
 }
 
 interface AppSettings {
@@ -33,11 +34,18 @@ interface AppSettings {
   openai: OpenAISettings;
 }
 
-/** Formulario de ajustes: el timeout se edita como texto para no perder lo tipeado. */
+/**
+ * Formulario de ajustes. Los timeouts se editan como texto para no perder lo
+ * tipeado; cada proveedor conserva sus propios campos.
+ */
 interface SettingsForm {
-  url: string;
-  model: string;
-  timeout: string;
+  provider: string;
+  ollamaUrl: string;
+  ollamaModel: string;
+  ollamaTimeout: string;
+  openaiBaseUrl: string;
+  openaiModel: string;
+  openaiTimeout: string;
 }
 
 /** Valores por defecto, espejo de `config.rs`, para el primer render. */
@@ -51,6 +59,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   openai: {
     baseUrl: "https://api.openai.com/v1",
     model: "",
+    timeoutSecs: 120,
   },
 };
 
@@ -83,10 +92,24 @@ interface Status {
 
 function settingsToForm(settings: AppSettings): SettingsForm {
   return {
-    url: settings.ollama.url,
-    model: settings.ollama.model,
-    timeout: String(settings.ollama.timeoutSecs),
+    provider: settings.provider,
+    ollamaUrl: settings.ollama.url,
+    ollamaModel: settings.ollama.model,
+    ollamaTimeout: String(settings.ollama.timeoutSecs),
+    openaiBaseUrl: settings.openai.baseUrl,
+    openaiModel: settings.openai.model,
+    openaiTimeout: String(settings.openai.timeoutSecs),
   };
+}
+
+/** Timeout válido (entero entre 5 y 600) o `null` si no lo es. */
+function parseTimeout(value: string): number | null {
+  const timeout = Number(value.trim());
+  return Number.isInteger(timeout) && timeout >= 5 && timeout <= 600 ? timeout : null;
+}
+
+function isOpenAiProvider(provider: string): boolean {
+  return provider.trim().toLowerCase() === "openai";
 }
 
 function App() {
@@ -110,6 +133,10 @@ function App() {
   const [copying, setCopying] = useState(false);
 
   const busy = pending !== null;
+
+  /** Proveedor efectivo guardado y el que se está editando en el panel. */
+  const activeProvider = isOpenAiProvider(settings.provider) ? "openai" : "ollama";
+  const formProvider = isOpenAiProvider(settingsForm.provider) ? "openai" : "ollama";
 
   /**
    * Pide a Rust los modelos instalados y actualiza la selección vigente.
@@ -189,7 +216,13 @@ function App() {
       }
       setSettings(loaded);
       setSettingsForm(settingsToForm(loaded));
-      await loadModels(loaded.ollama.model);
+      // El selector de modelos sólo existe para Ollama; con OpenAI-compatible
+      // la barra muestra el modelo configurado y no se consulta `list_models`.
+      if (!isOpenAiProvider(loaded.provider)) {
+        await loadModels(loaded.ollama.model);
+      } else {
+        setSelectedModel("");
+      }
     }
 
     void bootstrap();
@@ -213,7 +246,9 @@ function App() {
         action,
         text: input,
         targetLanguage: action === "translate" ? targetLanguage : null,
-        model: selectedModel === "" ? null : selectedModel,
+        // El modelo elegido en la UI sólo aplica a Ollama; para
+        // OpenAI-compatible el backend resuelve el modelo desde ajustes/env.
+        model: activeProvider === "ollama" && selectedModel !== "" ? selectedModel : null,
       });
       setResult(processed);
       setStatus({ kind: "success", text: "Listo." });
@@ -256,23 +291,62 @@ function App() {
   }
 
   async function saveSettings() {
-    const timeout = Number(settingsForm.timeout.trim());
-    if (!Number.isInteger(timeout) || timeout < 5 || timeout > 600) {
-      setStatus({
-        kind: "error",
-        text: "El timeout debe ser un número entero de segundos entre 5 y 600.",
-      });
-      return;
+    // Validación por proveedor: sólo los campos del proveedor activo bloquean
+    // el guardado (el backend revalida URL y formato).
+    const provider = isOpenAiProvider(settingsForm.provider) ? "openai" : "ollama";
+
+    if (provider === "ollama") {
+      if (settingsForm.ollamaUrl.trim() === "") {
+        setStatus({ kind: "error", text: "La URL de Ollama no puede estar vacía." });
+        return;
+      }
+      if (settingsForm.ollamaModel.trim() === "") {
+        setStatus({ kind: "error", text: "El modelo de Ollama no puede estar vacío." });
+        return;
+      }
+      if (parseTimeout(settingsForm.ollamaTimeout) === null) {
+        setStatus({
+          kind: "error",
+          text: "El timeout de Ollama debe ser un número entero de segundos entre 5 y 600.",
+        });
+        return;
+      }
+    } else {
+      if (settingsForm.openaiBaseUrl.trim() === "") {
+        setStatus({
+          kind: "error",
+          text: "La base URL de OpenAI-compatible no puede estar vacía.",
+        });
+        return;
+      }
+      if (settingsForm.openaiModel.trim() === "") {
+        setStatus({
+          kind: "error",
+          text: "El modelo de OpenAI-compatible no puede estar vacío.",
+        });
+        return;
+      }
+      if (parseTimeout(settingsForm.openaiTimeout) === null) {
+        setStatus({
+          kind: "error",
+          text: "El timeout de OpenAI-compatible debe ser un número entero de segundos entre 5 y 600.",
+        });
+        return;
+      }
     }
 
     const next: AppSettings = {
-      provider: settings.provider,
+      provider,
       ollama: {
-        url: settingsForm.url.trim(),
-        model: settingsForm.model.trim(),
-        timeoutSecs: timeout,
+        url: settingsForm.ollamaUrl.trim(),
+        model: settingsForm.ollamaModel.trim(),
+        timeoutSecs: parseTimeout(settingsForm.ollamaTimeout) ?? settings.ollama.timeoutSecs,
       },
-      openai: settings.openai,
+      openai: {
+        baseUrl: settingsForm.openaiBaseUrl.trim(),
+        model: settingsForm.openaiModel.trim(),
+        timeoutSecs: parseTimeout(settingsForm.openaiTimeout) ?? settings.openai.timeoutSecs,
+      },
     };
 
     setSavingSettings(true);
@@ -282,8 +356,12 @@ function App() {
       setSettingsForm(settingsToForm(next));
       setSettingsOpen(false);
       setStatus({ kind: "success", text: "Ajustes guardados." });
-      // Recién guardado el default, la selección debe reflejarlo ya mismo.
-      await loadModels(next.ollama.model, true);
+      if (provider === "ollama") {
+        // Recién guardado el default, la selección debe reflejarlo ya mismo.
+        await loadModels(next.ollama.model, true);
+      } else {
+        setSelectedModel("");
+      }
     } catch (error) {
       setStatus({
         kind: "error",
@@ -306,35 +384,46 @@ function App() {
       </header>
 
       <section className="model-bar">
-        <label className="model-field" htmlFor="model-select">
-          <span className="panel-label">Modelo</span>
-          <select
-            id="model-select"
-            value={selectedModel}
-            onChange={(event) => setSelectedModel(event.currentTarget.value)}
-            disabled={busy || loadingModels || models.length === 0}
-          >
-            {models.length === 0 && (
-              <option value="">{loadingModels ? "Cargando…" : "Sin modelos"}</option>
-            )}
-            {models.map((model) => (
-              <option key={model.name} value={model.name}>
-                {model.name}
-                {model.parameterSize ? ` · ${model.parameterSize}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="ghost-button model-refresh"
-          onClick={() => void loadModels(settings.ollama.model)}
-          disabled={busy || loadingModels}
-          aria-label="Actualizar lista de modelos"
-          title="Actualizar lista de modelos"
-        >
-          {loadingModels ? "…" : "⟳"}
-        </button>
+        {activeProvider === "openai" ? (
+          <p className="provider-info">
+            <span className="panel-label">Proveedor</span>
+            <span>
+              OpenAI-compatible · {settings.openai.model.trim() || "modelo sin configurar"}
+            </span>
+          </p>
+        ) : (
+          <>
+            <label className="model-field" htmlFor="model-select">
+              <span className="panel-label">Modelo</span>
+              <select
+                id="model-select"
+                value={selectedModel}
+                onChange={(event) => setSelectedModel(event.currentTarget.value)}
+                disabled={busy || loadingModels || models.length === 0}
+              >
+                {models.length === 0 && (
+                  <option value="">{loadingModels ? "Cargando…" : "Sin modelos"}</option>
+                )}
+                {models.map((model) => (
+                  <option key={model.name} value={model.name}>
+                    {model.name}
+                    {model.parameterSize ? ` · ${model.parameterSize}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="ghost-button model-refresh"
+              onClick={() => void loadModels(settings.ollama.model)}
+              disabled={busy || loadingModels}
+              aria-label="Actualizar lista de modelos"
+              title="Actualizar lista de modelos"
+            >
+              {loadingModels ? "…" : "⟳"}
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="ghost-button settings-toggle"
@@ -351,59 +440,141 @@ function App() {
       {settingsOpen && (
         <section className="settings-panel" aria-label="Ajustes de la conexión">
           <div className="settings-grid">
-            <label className="settings-field" htmlFor="settings-url">
-              <span className="panel-label">URL de Ollama</span>
-              <input
-                id="settings-url"
-                type="text"
-                value={settingsForm.url}
+            <label className="settings-field" htmlFor="settings-provider">
+              <span className="panel-label">Proveedor</span>
+              <select
+                id="settings-provider"
+                value={formProvider}
                 onChange={(event) =>
                   setSettingsForm((current) => ({
                     ...current,
-                    url: event.currentTarget.value,
-                  }))
-                }
-                placeholder="http://127.0.0.1:11434"
-                spellCheck={false}
-                disabled={savingSettings}
-              />
-            </label>
-            <label className="settings-field" htmlFor="settings-model">
-              <span className="panel-label">Modelo default</span>
-              <input
-                id="settings-model"
-                type="text"
-                value={settingsForm.model}
-                onChange={(event) =>
-                  setSettingsForm((current) => ({
-                    ...current,
-                    model: event.currentTarget.value,
-                  }))
-                }
-                placeholder="gemma3:4b"
-                spellCheck={false}
-                disabled={savingSettings}
-              />
-            </label>
-            <label className="settings-field" htmlFor="settings-timeout">
-              <span className="panel-label">Timeout (seg)</span>
-              <input
-                id="settings-timeout"
-                type="number"
-                min={5}
-                max={600}
-                step={1}
-                value={settingsForm.timeout}
-                onChange={(event) =>
-                  setSettingsForm((current) => ({
-                    ...current,
-                    timeout: event.currentTarget.value,
+                    provider: event.currentTarget.value,
                   }))
                 }
                 disabled={savingSettings}
-              />
+              >
+                <option value="ollama">Ollama</option>
+                <option value="openai">OpenAI-compatible</option>
+              </select>
             </label>
+            {formProvider === "ollama" ? (
+              <>
+                <label className="settings-field" htmlFor="settings-ollama-url">
+                  <span className="panel-label">URL de Ollama</span>
+                  <input
+                    id="settings-ollama-url"
+                    type="text"
+                    value={settingsForm.ollamaUrl}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        ollamaUrl: event.currentTarget.value,
+                      }))
+                    }
+                    placeholder="http://127.0.0.1:11434"
+                    spellCheck={false}
+                    disabled={savingSettings}
+                  />
+                </label>
+                <label className="settings-field" htmlFor="settings-ollama-model">
+                  <span className="panel-label">Modelo default</span>
+                  <input
+                    id="settings-ollama-model"
+                    type="text"
+                    value={settingsForm.ollamaModel}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        ollamaModel: event.currentTarget.value,
+                      }))
+                    }
+                    placeholder="gemma3:4b"
+                    spellCheck={false}
+                    disabled={savingSettings}
+                  />
+                </label>
+                <label className="settings-field" htmlFor="settings-ollama-timeout">
+                  <span className="panel-label">Timeout (seg)</span>
+                  <input
+                    id="settings-ollama-timeout"
+                    type="number"
+                    min={5}
+                    max={600}
+                    step={1}
+                    value={settingsForm.ollamaTimeout}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        ollamaTimeout: event.currentTarget.value,
+                      }))
+                    }
+                    disabled={savingSettings}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="settings-field" htmlFor="settings-openai-url">
+                  <span className="panel-label">Base URL</span>
+                  <input
+                    id="settings-openai-url"
+                    type="text"
+                    value={settingsForm.openaiBaseUrl}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        openaiBaseUrl: event.currentTarget.value,
+                      }))
+                    }
+                    placeholder="https://api.openai.com/v1"
+                    spellCheck={false}
+                    disabled={savingSettings}
+                  />
+                </label>
+                <label className="settings-field" htmlFor="settings-openai-model">
+                  <span className="panel-label">Modelo</span>
+                  <input
+                    id="settings-openai-model"
+                    type="text"
+                    value={settingsForm.openaiModel}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        openaiModel: event.currentTarget.value,
+                      }))
+                    }
+                    placeholder="gpt-4o-mini"
+                    spellCheck={false}
+                    disabled={savingSettings}
+                  />
+                </label>
+                <label className="settings-field" htmlFor="settings-openai-timeout">
+                  <span className="panel-label">Timeout (seg)</span>
+                  <input
+                    id="settings-openai-timeout"
+                    type="number"
+                    min={5}
+                    max={600}
+                    step={1}
+                    value={settingsForm.openaiTimeout}
+                    onChange={(event) =>
+                      setSettingsForm((current) => ({
+                        ...current,
+                        openaiTimeout: event.currentTarget.value,
+                      }))
+                    }
+                    disabled={savingSettings}
+                  />
+                </label>
+              </>
+            )}
           </div>
+          {formProvider === "openai" && (
+            <p className="provider-note">
+              API key por variable de entorno <code>INPUT_HELPER_OPENAI_API_KEY</code> (el
+              llavero llega en la próxima iteración).
+            </p>
+          )}
           <div className="settings-actions">
             <button
               type="button"

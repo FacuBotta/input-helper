@@ -1,13 +1,33 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-// Públicos para que el test de integración (`tests/ollama_integration.rs`)
-// pueda ejercitar el cliente real. La UI sólo usa `process_text`,
-// `list_models`, `get_settings` y `save_settings`.
+// Públicos para que los tests de integración (`tests/*.rs`) puedan ejercitar
+// el cliente real. La UI sólo usa `process_text`, `list_models`,
+// `get_settings` y `save_settings`.
 pub mod config;
+pub mod openai;
 pub mod output;
 pub mod prompts;
 pub mod provider;
 
 use serde::Deserialize;
+
+/// Proveedor efectivo según `settings.provider`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderKind {
+    Ollama,
+    OpenAi,
+}
+
+/// Routing puro de proveedor: normaliza mayúsculas/espacios y rechaza valores
+/// desconocidos (un `settings.json` editado a mano no explota con un panic).
+pub fn provider_kind(provider: &str) -> Result<ProviderKind, String> {
+    match provider.trim().to_lowercase().as_str() {
+        "ollama" => Ok(ProviderKind::Ollama),
+        "openai" => Ok(ProviderKind::OpenAi),
+        other => Err(format!(
+            "Proveedor inválido en los ajustes: «{other}». Valores admitidos: ollama, openai."
+        )),
+    }
+}
 
 /// Acciones que la UI puede pedir. La UI envía `"orthography"`, `"style"` o
 /// `"translate"`.
@@ -24,8 +44,9 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
-/// Punto único de entrada del backend de texto: arma el prompt, consulta a
-/// Ollama y devuelve el resultado normalizado.
+/// Punto único de entrada del backend de texto: arma el prompt, consulta el
+/// proveedor configurado (Ollama u OpenAI-compatible) y devuelve el resultado
+/// normalizado.
 #[tauri::command]
 async fn process_text(
     app: tauri::AppHandle,
@@ -40,10 +61,20 @@ async fn process_text(
 
     let (system, user) = prompts::build(&action, &text, target_language.as_deref())?;
 
-    // El modelo explícito (elegido en la UI) gana sobre env y ajustes guardados.
     let settings = config::load(&app);
-    let client = provider::OllamaClient::from_settings(model.as_deref(), &settings)?;
-    let raw = client.chat(&system, &user).await?;
+    // `model` es la selección de la UI y sólo aplica a Ollama: el modelo del
+    // endpoint OpenAI-compatible sale de env > settings.
+    let raw = match provider_kind(&settings.provider)? {
+        ProviderKind::Ollama => {
+            // El modelo explícito (elegido en la UI) gana sobre env y ajustes.
+            let client = provider::OllamaClient::from_settings(model.as_deref(), &settings)?;
+            client.chat(&system, &user).await?
+        }
+        ProviderKind::OpenAi => {
+            let client = openai::OpenAiClient::from_settings(&settings)?;
+            client.chat(&system, &user).await?
+        }
+    };
 
     let cleaned = output::clean_output(&raw);
     if cleaned.trim().is_empty() {
@@ -54,9 +85,14 @@ async fn process_text(
 }
 
 /// Lista los modelos instalados en Ollama para poblar el selector de la UI.
+/// Con provider=openai devuelve un error claro: el endpoint compatible no
+/// expone un catálogo equivalente y la UI no llama a este comando en ese modo.
 #[tauri::command]
 async fn list_models(app: tauri::AppHandle) -> Result<Vec<provider::ModelInfo>, String> {
     let settings = config::load(&app);
+    if provider_kind(&settings.provider)? != ProviderKind::Ollama {
+        return Err("El listado de modelos solo está disponible con Ollama.".to_string());
+    }
     let client = provider::OllamaClient::from_settings(None, &settings)?;
     client.list_models().await
 }
@@ -88,4 +124,32 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_kind_mapea_ollama_y_openai() {
+        assert_eq!(provider_kind("ollama").unwrap(), ProviderKind::Ollama);
+        assert_eq!(provider_kind("openai").unwrap(), ProviderKind::OpenAi);
+    }
+
+    #[test]
+    fn provider_kind_normaliza_espacios_y_mayusculas() {
+        assert_eq!(provider_kind("  Ollama  ").unwrap(), ProviderKind::Ollama);
+        assert_eq!(provider_kind("OpenAI").unwrap(), ProviderKind::OpenAi);
+    }
+
+    #[test]
+    fn provider_kind_rechaza_desconocidos() {
+        for provider in ["", "anthropic", "open-ai"] {
+            let err = provider_kind(provider).unwrap_err();
+            assert!(
+                err.contains("Proveedor inválido"),
+                "error inesperado: {err}"
+            );
+        }
+    }
 }
