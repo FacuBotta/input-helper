@@ -29,6 +29,7 @@ async fn process_text(
     action: TextAction,
     text: String,
     target_language: Option<String>,
+    model: Option<String>,
 ) -> Result<String, String> {
     if text.trim().is_empty() {
         return Err("El texto de entrada está vacío.".to_string());
@@ -36,8 +37,9 @@ async fn process_text(
 
     let (system, user) = prompts::build(&action, &text, target_language.as_deref())?;
 
+    let model = provider::resolve_model(model);
     let client = provider::OllamaClient::from_env()?;
-    let raw = client.chat(&system, &user).await?;
+    let raw = client.chat_with_model(&model, &system, &user).await?;
 
     let cleaned = output::clean_output(&raw);
     if cleaned.trim().is_empty() {
@@ -47,12 +49,19 @@ async fn process_text(
     Ok(cleaned)
 }
 
+/// Lista los modelos instalados en Ollama para poblar el selector de la UI.
+#[tauri::command]
+async fn list_models() -> Result<Vec<provider::ModelInfo>, String> {
+    let client = provider::OllamaClient::from_env()?;
+    client.list_models().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![greet, process_text])
+        .invoke_handler(tauri::generate_handler![greet, process_text, list_models])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

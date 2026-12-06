@@ -44,3 +44,30 @@ fn ollama_real_devuelve_texto_no_vacio() {
         "Ollama devolvió contenido vacío tras clean_output"
     );
 }
+
+#[test]
+#[ignore = "requiere Ollama real en INPUT_HELPER_OLLAMA_URL con modelos instalados"]
+fn ollama_real_lista_modelos() {
+    let client = OllamaClient::from_env().expect("no se pudo crear el cliente de Ollama");
+    println!(
+        "Ollama: {} (timeout de listado 10 s)",
+        client.config().url
+    );
+
+    let result = tauri::async_runtime::block_on(client.list_models());
+
+    let models = match result {
+        Ok(models) => models,
+        Err(err) if err.contains("no está disponible") => {
+            eprintln!("SKIP: {err}");
+            return;
+        }
+        Err(err) => panic!("falló el listado de modelos de Ollama: {err}"),
+    };
+
+    println!("modelos instalados: {models:#?}");
+    assert!(
+        !models.is_empty(),
+        "Ollama no devolvió ningún modelo instalado en /api/tags"
+    );
+}

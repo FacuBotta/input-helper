@@ -1,10 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import "./App.css";
 
 /** Acciones soportadas por el comando `process_text` del backend. */
 type TextAction = "orthography" | "style" | "translate";
+
+/** Modelo instalado en Ollama, tal como lo devuelve el comando `list_models`. */
+interface ModelInfo {
+  name: string;
+  parameterSize: string | null;
+}
+
+/** Modelo que se preselecciona si está instalado. */
+const PREFERRED_MODEL = "qwen3.8:latest";
+
+const MODELS_ERROR_PREFIX = "No se pudieron obtener los modelos";
+const MODELS_EMPTY_PREFIX = "Ollama no tiene modelos instalados";
 
 const ACTIONS: { id: TextAction; label: string }[] = [
   { id: "orthography", label: "Ortografía" },
@@ -33,10 +45,61 @@ function App() {
   const [targetLanguage, setTargetLanguage] = useState<string>("es");
   const [status, setStatus] = useState<Status>({ kind: "idle", text: "" });
 
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [loadingModels, setLoadingModels] = useState(false);
+
   const [pending, setPending] = useState<TextAction | null>(null);
   const [copying, setCopying] = useState(false);
 
   const busy = pending !== null;
+
+  /** Pide a Rust los modelos instalados y actualiza la selección vigente. */
+  async function loadModels() {
+    setLoadingModels(true);
+    try {
+      const available = await invoke<ModelInfo[]>("list_models");
+      setModels(available);
+
+      setStatus((current) =>
+        current.kind === "error" &&
+        (current.text.startsWith(MODELS_ERROR_PREFIX) ||
+          current.text.startsWith(MODELS_EMPTY_PREFIX))
+          ? { kind: "idle", text: "" }
+          : current,
+      );
+
+      if (available.length === 0) {
+        setSelectedModel("");
+        setStatus({
+          kind: "error",
+          text: `${MODELS_EMPTY_PREFIX}. Instalá uno con Ollama y volvé a actualizar.`,
+        });
+        return;
+      }
+
+      setSelectedModel((current) => {
+        if (current !== "" && available.some((model) => model.name === current)) {
+          return current;
+        }
+        const preferred = available.find((model) => model.name === PREFERRED_MODEL);
+        return (preferred ?? available[0]).name;
+      });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: `${MODELS_ERROR_PREFIX}: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadModels();
+    // Sólo al montar: las recargas son explícitas con el botón ⟳.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function run(action: TextAction) {
     if (input.trim() === "") {
@@ -52,6 +115,7 @@ function App() {
         action,
         text: input,
         targetLanguage: action === "translate" ? targetLanguage : null,
+        model: selectedModel === "" ? null : selectedModel,
       });
       setResult(processed);
       setStatus({ kind: "success", text: "Listo." });
@@ -91,6 +155,38 @@ function App() {
           Pegá un texto, elegí una acción y editá el resultado antes de copiarlo.
         </p>
       </header>
+
+      <section className="model-bar">
+        <label className="model-field" htmlFor="model-select">
+          <span className="panel-label">Modelo</span>
+          <select
+            id="model-select"
+            value={selectedModel}
+            onChange={(event) => setSelectedModel(event.currentTarget.value)}
+            disabled={busy || loadingModels || models.length === 0}
+          >
+            {models.length === 0 && (
+              <option value="">{loadingModels ? "Cargando…" : "Sin modelos"}</option>
+            )}
+            {models.map((model) => (
+              <option key={model.name} value={model.name}>
+                {model.name}
+                {model.parameterSize ? ` · ${model.parameterSize}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="ghost-button model-refresh"
+          onClick={() => void loadModels()}
+          disabled={busy || loadingModels}
+          aria-label="Actualizar lista de modelos"
+          title="Actualizar lista de modelos"
+        >
+          {loadingModels ? "…" : "⟳"}
+        </button>
+      </section>
 
       <section className="panel">
         <label className="panel-label" htmlFor="input-text">

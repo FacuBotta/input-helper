@@ -130,7 +130,26 @@ body {
   color: #5c5c66;
 }
 
-.language-field select {
+.model-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.model-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.model-refresh {
+  padding: 0.4rem 0.6rem;
+  line-height: 1;
+}
+
+.language-field select,
+.model-field select {
   padding: 0.45rem 0.6rem;
   border: 1px solid #d4d4dc;
   border-radius: 8px;
@@ -139,7 +158,13 @@ body {
   font: inherit;
 }
 
-.language-field select:focus {
+.model-field select {
+  max-width: 100%;
+  min-width: 12rem;
+}
+
+.language-field select:focus,
+.model-field select:focus {
   outline: 2px solid #396cd8;
   outline-offset: -1px;
 }
@@ -194,7 +219,8 @@ body {
   }
 
   .text-area,
-  .language-field select {
+  .language-field select,
+  .model-field select {
     border-color: #3d3d46;
     background-color: #1b1b20;
   }
