@@ -1,29 +1,32 @@
 //! Cliente para endpoints compatibles con la API de OpenAI (chat completions).
 //!
 //! Todo el HTTP vive acá, en Rust: la webview nunca habla con el proveedor ni
-//! conoce sus credenciales. En esta fase la API key se lee **sólo** de
-//! `INPUT_HELPER_OPENAI_API_KEY`; no se guarda en `settings.json` ni se expone
-//! a la UI (el llavero del SO llega en la próxima iteración).
+//! conoce sus credenciales. La API key sale de `INPUT_HELPER_OPENAI_API_KEY`
+//! (override de desarrollo) o del llavero del SO; nunca de `settings.json` y
+//! nunca se devuelve a la UI.
 //!
 //! Precedencia de configuración (de mayor a menor):
 //!
 //! 1. variables de entorno (`INPUT_HELPER_OPENAI_BASE_URL`,
 //!    `INPUT_HELPER_OPENAI_MODEL`, `INPUT_HELPER_OPENAI_API_KEY`),
-//! 2. ajustes persistidos (`settings.json`, sección `openai`),
+//! 2. ajustes persistidos (`settings.json`, sección `openai`) para URL/modelo
+//!    y llavero del SO para la API key,
 //! 3. defaults (`https://api.openai.com/v1`, timeout 120 s).
 //!
 //! No hay modelo por defecto: un endpoint compatible puede no conocer
 //! `gpt-4o-mini`, así que modelo vacío es un error legible en vez de adivinar.
 
 use std::env;
+use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{
     DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_TIMEOUT_SECS, MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS,
-    OpenAISettings,
+    OpenAISettings, is_http_url,
 };
+use crate::credentials;
 use crate::provider::body_snippet;
 
 pub const ENV_BASE_URL: &str = "INPUT_HELPER_OPENAI_BASE_URL";
@@ -31,18 +34,31 @@ pub const ENV_MODEL: &str = "INPUT_HELPER_OPENAI_MODEL";
 pub const ENV_API_KEY: &str = "INPUT_HELPER_OPENAI_API_KEY";
 
 /// Mensaje cuando el proveedor está seleccionado pero no hay credencial.
-pub const MISSING_KEY_MESSAGE: &str = "Falta la API key de OpenAI-compatible: definí \
-INPUT_HELPER_OPENAI_API_KEY (el llavero llega en la próxima iteración).";
+pub const MISSING_KEY_MESSAGE: &str = "Falta la API key de OpenAI-compatible: guardala en \
+Ajustes (llavero del SO) o definí INPUT_HELPER_OPENAI_API_KEY.";
 
 const MISSING_MODEL_MESSAGE: &str = "Falta el modelo de OpenAI-compatible: configuralo en \
 Ajustes o definí INPUT_HELPER_OPENAI_MODEL.";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OpenAiConfig {
     pub base_url: String,
     pub model: String,
     pub api_key: String,
     pub timeout: Duration,
+}
+
+/// `Debug` manual: la API key nunca debe aparecer en logs ni en mensajes de
+/// error derivados de `{:?}`.
+impl fmt::Debug for OpenAiConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenAiConfig")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &"<redacted>")
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 /// Overrides de entorno, ya parseados, para testear la resolución sin depender
@@ -76,18 +92,29 @@ fn read_env(name: &str) -> Option<String> {
 /// Resuelve la configuración efectiva de un endpoint OpenAI-compatible.
 ///
 /// - `base_url` y `model`: env > settings > default (modelo no tiene default).
-/// - `api_key`: sólo env; sin key devuelve [`MISSING_KEY_MESSAGE`].
+/// - `api_key`: env > llavero (`stored_api_key`); sin ninguna, devuelve
+///   [`MISSING_KEY_MESSAGE`].
 /// - `timeout`: settings dentro de 5..=600, si no el default de 120 s.
 pub fn resolve_openai_config(
     env: &OpenAiEnv,
     settings: &OpenAISettings,
+    stored_api_key: Option<&str>,
 ) -> Result<OpenAiConfig, String> {
     let base_url = first_non_empty([env.base_url.as_deref(), Some(settings.base_url.as_str())])
         .unwrap_or(DEFAULT_OPENAI_BASE_URL)
         .trim_end_matches('/')
         .to_string();
 
-    let api_key = first_non_empty([env.api_key.as_deref()])
+    // La env no pasa por `config::validate`: se valida acá para dar un error
+    // legible en vez de un "builder error" de reqwest.
+    if !is_http_url(&base_url) {
+        return Err(format!(
+            "La base URL de OpenAI-compatible no es válida: «{base_url}». Debe empezar con \
+http:// o https:// y tener un host."
+        ));
+    }
+
+    let api_key = first_non_empty([env.api_key.as_deref(), stored_api_key])
         .ok_or_else(|| MISSING_KEY_MESSAGE.to_string())?
         .to_string();
 
@@ -123,20 +150,26 @@ pub struct OpenAiClient {
 }
 
 impl OpenAiClient {
-    /// Cliente a partir del entorno + defaults (sin archivo de ajustes). Se usa
-    /// en el test de integración real.
+    /// Cliente a partir del entorno + defaults (sin archivo de ajustes ni
+    /// llavero). Se usa en el test de integración real de la env.
     pub fn from_env() -> Result<Self, String> {
         Self::new(resolve_openai_config(
             &OpenAiEnv::from_env(),
             &OpenAISettings::default(),
+            None,
         )?)
     }
 
-    /// Cliente con la precedencia completa: env > ajustes persistidos > default.
+    /// Cliente con la precedencia completa: env > ajustes persistidos (URL y
+    /// modelo) y env > llavero del SO (API key).
     pub fn from_settings(settings: &crate::config::AppSettings) -> Result<Self, String> {
+        let env = OpenAiEnv::from_env();
+        let api_key =
+            credentials::resolve_api_key(env.api_key.as_deref(), &credentials::KeyringStore)?;
         Self::new(resolve_openai_config(
-            &OpenAiEnv::from_env(),
+            &env,
             &settings.openai,
+            api_key.as_deref(),
         )?)
     }
 
@@ -245,8 +278,8 @@ fn chat_request_body<'a>(model: &'a str, system: &'a str, user: &'a str) -> Chat
 fn map_status_error(status: u16, model: &str, base_url: &str, body: &str) -> String {
     let detail = body_snippet(body);
     match status {
-        401 | 403 => "API key inválida o ausente para OpenAI-compatible. Revisá \
-INPUT_HELPER_OPENAI_API_KEY."
+        401 | 403 => "API key inválida o ausente para OpenAI-compatible. Revisá la clave en \
+Ajustes o INPUT_HELPER_OPENAI_API_KEY."
             .to_string(),
         404 => {
             let mut message = format!(
@@ -360,7 +393,7 @@ mod tests {
             ..OpenAiEnv::default()
         };
 
-        let resolved = resolve_openai_config(&env, &settings).expect("resuelve");
+        let resolved = resolve_openai_config(&env, &settings, None).expect("resuelve");
         assert_eq!(resolved.base_url, DEFAULT_OPENAI_BASE_URL);
         assert_eq!(resolved.model, "gpt-4o-mini");
         assert_eq!(resolved.api_key, "sk-env");
@@ -374,13 +407,15 @@ mod tests {
             model: Some("env-model".to_string()),
             api_key: Some("sk-env".to_string()),
         };
-        let resolved = resolve_openai_config(&env, &settings("settings-model")).expect("resuelve");
+        let resolved = resolve_openai_config(&env, &settings("settings-model"), Some("sk-keyring"))
+            .expect("resuelve");
         assert_eq!(resolved.base_url, "https://env.example/v1");
         assert_eq!(resolved.model, "env-model");
+        // La env gana sobre la clave del llavero.
         assert_eq!(resolved.api_key, "sk-env");
 
         let resolved =
-            resolve_openai_config(&OpenAiEnv::default(), &settings("settings-model")).ok();
+            resolve_openai_config(&OpenAiEnv::default(), &settings("settings-model"), None).ok();
         // Sin key no hay configuración: el resto de la precedencia se cubre con
         // key presente.
         assert!(resolved.is_none());
@@ -389,10 +424,24 @@ mod tests {
             api_key: Some("sk-env".to_string()),
             ..OpenAiEnv::default()
         };
-        let resolved = resolve_openai_config(&env, &settings("settings-model")).expect("resuelve");
+        let resolved =
+            resolve_openai_config(&env, &settings("settings-model"), None).expect("resuelve");
         assert_eq!(resolved.base_url, "https://settings.example/v1");
         assert_eq!(resolved.model, "settings-model");
         assert_eq!(resolved.timeout.as_secs(), 60);
+    }
+
+    #[test]
+    fn resolve_usa_la_clave_del_llavero_sin_env() {
+        let env = OpenAiEnv {
+            model: Some("gpt-4o-mini".to_string()),
+            ..OpenAiEnv::default()
+        };
+        let resolved =
+            resolve_openai_config(&env, &settings("settings-model"), Some("  sk-keyring  "))
+                .expect("resuelve");
+        assert_eq!(resolved.api_key, "sk-keyring");
+        assert_eq!(resolved.model, "gpt-4o-mini");
     }
 
     #[test]
@@ -402,20 +451,22 @@ mod tests {
             model: Some(String::new()),
             api_key: Some("  sk-env  ".to_string()),
         };
-        let resolved = resolve_openai_config(&env, &settings("settings-model")).expect("resuelve");
+        let resolved =
+            resolve_openai_config(&env, &settings("settings-model"), None).expect("resuelve");
         assert_eq!(resolved.base_url, "https://settings.example/v1");
         assert_eq!(resolved.model, "settings-model");
     }
 
     #[test]
     fn resolve_exige_api_key_con_mensaje_claro() {
-        let err =
-            resolve_openai_config(&OpenAiEnv::default(), &settings("gpt-4o-mini")).unwrap_err();
+        let err = resolve_openai_config(&OpenAiEnv::default(), &settings("gpt-4o-mini"), None)
+            .unwrap_err();
         assert_eq!(err, MISSING_KEY_MESSAGE);
         assert!(
             err.contains("INPUT_HELPER_OPENAI_API_KEY"),
             "error inesperado: {err}"
         );
+        assert!(err.contains("Ajustes"), "error inesperado: {err}");
         assert!(err.contains("llavero"), "error inesperado: {err}");
     }
 
@@ -425,8 +476,21 @@ mod tests {
             api_key: Some("sk-env".to_string()),
             ..OpenAiEnv::default()
         };
-        let err = resolve_openai_config(&env, &OpenAISettings::default()).unwrap_err();
+        let err = resolve_openai_config(&env, &OpenAISettings::default(), None).unwrap_err();
         assert!(err.contains("modelo"), "error inesperado: {err}");
+    }
+
+    #[test]
+    fn resolve_rechaza_base_url_de_env_invalida() {
+        let env = OpenAiEnv {
+            base_url: Some("api.openai.com/v1".to_string()),
+            model: Some("gpt-4o-mini".to_string()),
+            api_key: Some("sk-env".to_string()),
+        };
+        let err = resolve_openai_config(&env, &OpenAISettings::default(), None).unwrap_err();
+        assert!(err.contains("no es válida"), "error inesperado: {err}");
+        assert!(err.contains("base URL"), "error inesperado: {err}");
+        assert!(!err.contains("builder"), "error inesperado: {err}");
     }
 
     #[test]
@@ -438,13 +502,21 @@ mod tests {
                 api_key: Some("sk-env".to_string()),
                 ..OpenAiEnv::default()
             };
-            let resolved = resolve_openai_config(&env, &settings).expect("resuelve");
+            let resolved = resolve_openai_config(&env, &settings, None).expect("resuelve");
             assert_eq!(
                 resolved.timeout.as_secs(),
                 DEFAULT_OPENAI_TIMEOUT_SECS,
                 "timeout {timeout} debía caer al default"
             );
         }
+    }
+
+    #[test]
+    fn debug_redacta_la_api_key() {
+        let debug = format!("{:?}", config());
+        assert!(debug.contains("<redacted>"), "debug inesperado: {debug}");
+        assert!(!debug.contains("sk-test-123"), "debug inesperado: {debug}");
+        assert!(debug.contains("example.com"), "debug inesperado: {debug}");
     }
 
     #[test]

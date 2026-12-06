@@ -242,6 +242,26 @@ body {
   font-size: 0.95em;
 }
 
+.api-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.api-key-state {
+  font-size: 0.85rem;
+  color: #5c5c66;
+}
+
+.api-key-state-present {
+  color: #2c7a4b;
+}
+
+.api-key-state-absent {
+  color: #a25722;
+}
+
 .settings-actions {
   display: flex;
   justify-content: flex-end;

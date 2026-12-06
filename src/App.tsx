@@ -129,6 +129,11 @@ function App() {
   );
   const [savingSettings, setSavingSettings] = useState(false);
 
+  /** Estado de la API key en el llavero del SO (nunca se guarda ni se muestra). */
+  const [apiKeyState, setApiKeyState] = useState<"unknown" | "present" | "absent">("unknown");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyBusy, setApiKeyBusy] = useState(false);
+
   const [pending, setPending] = useState<TextAction | null>(null);
   const [copying, setCopying] = useState(false);
 
@@ -282,12 +287,84 @@ function App() {
 
   function openSettings() {
     setSettingsForm(settingsToForm(settings));
+    // La clave nunca se rellena con el valor guardado: el input arranca vacío.
+    setApiKeyInput("");
+    setApiKeyState("unknown");
     setSettingsOpen(true);
+    void refreshApiKeyState();
   }
 
   function cancelSettings() {
     setSettingsForm(settingsToForm(settings));
+    setApiKeyInput("");
+    setApiKeyState("unknown");
     setSettingsOpen(false);
+  }
+
+  /** Consulta al llavero si hay clave, sin traerla a la UI. */
+  async function refreshApiKeyState() {
+    try {
+      const has = await invoke<boolean>("has_api_key");
+      setApiKeyState(has ? "present" : "absent");
+    } catch (error) {
+      setApiKeyState("unknown");
+      setStatus({
+        kind: "error",
+        text: `No se pudo consultar la API key guardada: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    }
+  }
+
+  /** Guarda la clave en el llavero del SO; después limpia el input. */
+  async function saveApiKey() {
+    const key = apiKeyInput.trim();
+    if (key === "") {
+      setStatus({ kind: "error", text: "Pegá la API key antes de guardarla." });
+      return;
+    }
+
+    setApiKeyBusy(true);
+    try {
+      await invoke("save_api_key", { key });
+      setApiKeyInput("");
+      setApiKeyState("present");
+      setStatus({ kind: "success", text: "Clave guardada en el llavero del SO." });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: `No se pudo guardar la API key: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    } finally {
+      setApiKeyBusy(false);
+    }
+  }
+
+  /** Borra la clave del llavero, con confirmación simple. */
+  async function clearApiKey() {
+    if (!window.confirm("¿Borrar la API key guardada del llavero del SO?")) {
+      return;
+    }
+
+    setApiKeyBusy(true);
+    try {
+      await invoke("clear_api_key");
+      setApiKeyInput("");
+      setApiKeyState("absent");
+      setStatus({ kind: "success", text: "Clave borrada del llavero del SO." });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: `No se pudo borrar la API key: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    } finally {
+      setApiKeyBusy(false);
+    }
   }
 
   async function saveSettings() {
@@ -388,7 +465,8 @@ function App() {
           <p className="provider-info">
             <span className="panel-label">Proveedor</span>
             <span>
-              OpenAI-compatible · {settings.openai.model.trim() || "modelo sin configurar"}
+              OpenAI-compatible ·{" "}
+              {settings.openai.model.trim() || "modelo sin configurar (definilo en Ajustes)"}
             </span>
           </p>
         ) : (
@@ -566,14 +644,58 @@ function App() {
                     disabled={savingSettings}
                   />
                 </label>
+                <label className="settings-field" htmlFor="settings-openai-key">
+                  <span className="panel-label">API key</span>
+                  <input
+                    id="settings-openai-key"
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(event) => setApiKeyInput(event.currentTarget.value)}
+                    placeholder="sk-…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={savingSettings || apiKeyBusy}
+                  />
+                </label>
               </>
             )}
           </div>
           {formProvider === "openai" && (
-            <p className="provider-note">
-              API key por variable de entorno <code>INPUT_HELPER_OPENAI_API_KEY</code> (el
-              llavero llega en la próxima iteración).
-            </p>
+            <>
+              <div className="api-key-actions">
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={() => void saveApiKey()}
+                  disabled={savingSettings || apiKeyBusy}
+                >
+                  {apiKeyBusy ? "Guardando…" : "Guardar clave"}
+                </button>
+                <span
+                  className={`api-key-state api-key-state-${apiKeyState}`}
+                  aria-live="polite"
+                >
+                  {apiKeyState === "present"
+                    ? "Clave guardada"
+                    : apiKeyState === "absent"
+                      ? "No configurada"
+                      : "Consultando llavero…"}
+                </span>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={() => void clearApiKey()}
+                  disabled={savingSettings || apiKeyBusy || apiKeyState !== "present"}
+                >
+                  Borrar clave
+                </button>
+              </div>
+              <p className="provider-note">
+                La clave se guarda en el llavero del SO, nunca en{" "}
+                <code>settings.json</code> ni en la UI. También podés usar la variable de
+                entorno <code>INPUT_HELPER_OPENAI_API_KEY</code>.
+              </p>
+            </>
           )}
           <div className="settings-actions">
             <button

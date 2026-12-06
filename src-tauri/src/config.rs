@@ -163,7 +163,7 @@ pub fn validate(settings: &AppSettings) -> Result<(), String> {
     if provider == "openai" {
         if settings.openai.model.trim().is_empty() {
             return Err(
-                "El modelo de OpenAI-compatible no puede estar vacío. Configurá uno en Ajustes (o definí INPUT_HELPER_OPENAI_MODEL)."
+                "El modelo de OpenAI-compatible no puede estar vacío: configuralo en Ajustes."
                     .to_string(),
             );
         }
@@ -429,6 +429,12 @@ mod tests {
         assert!(
             err.contains("modelo") && err.contains("OpenAI"),
             "error inesperado: {err}"
+        );
+        // La env no satisface `validate`: el mensaje debe mandar a Ajustes.
+        assert!(err.contains("Ajustes"), "error inesperado: {err}");
+        assert!(
+            !err.contains("INPUT_HELPER_OPENAI_MODEL"),
+            "el mensaje no debe sugerir la env: {err}"
         );
 
         settings.openai.model = "gpt-4o-mini".to_string();

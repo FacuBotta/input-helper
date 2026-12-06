@@ -1,8 +1,10 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 // Públicos para que los tests de integración (`tests/*.rs`) puedan ejercitar
 // el cliente real. La UI sólo usa `process_text`, `list_models`,
-// `get_settings` y `save_settings`.
+// `get_settings`, `save_settings`, `save_api_key`, `has_api_key` y
+// `clear_api_key`.
 pub mod config;
+pub mod credentials;
 pub mod openai;
 pub mod output;
 pub mod prompts;
@@ -110,6 +112,33 @@ fn save_settings(app: tauri::AppHandle, settings: config::AppSettings) -> Result
     config::save(&app, &settings)
 }
 
+/// Guarda la API key de OpenAI-compatible en el llavero del SO (recortada; una
+/// clave vacía se rechaza sin tocar el llavero). La clave nunca vuelve a la UI.
+#[tauri::command]
+async fn save_api_key(key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        credentials::save_api_key(&credentials::KeyringStore, &key)
+    })
+    .await
+    .map_err(|err| format!("Error interno al guardar la API key: {err}"))?
+}
+
+/// Indica si hay una API key en el llavero sin revelarla.
+#[tauri::command]
+async fn has_api_key() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(|| credentials::has_api_key(&credentials::KeyringStore))
+        .await
+        .map_err(|err| format!("Error interno al consultar la API key: {err}"))?
+}
+
+/// Borra la API key del llavero del SO (idempotente).
+#[tauri::command]
+async fn clear_api_key() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| credentials::clear_api_key(&credentials::KeyringStore))
+        .await
+        .map_err(|err| format!("Error interno al borrar la API key: {err}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -120,7 +149,10 @@ pub fn run() {
             process_text,
             list_models,
             get_settings,
-            save_settings
+            save_settings,
+            save_api_key,
+            has_api_key,
+            clear_api_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

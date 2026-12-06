@@ -3,13 +3,14 @@
 Desktop text assistant for Linux/Wayland: paste text, run **Orthography**, **Style & Grammar**, or **Translate** (source language auto-detected, target chosen by the user), edit the result in the output area, copy it to the clipboard.
 **Ollama** is the default backend; additional providers with stored credentials are configurable.
 
-## Status: MVP + persisted settings implemented (Ollama), UI not fully verified live
+## Status: MVP + persisted settings + OpenAI-compatible with OS keyring implemented, UI not fully verified live
 
 - Git repo on `main` (remote `origin` → GitHub FacuBotta/input-helper). Scaffolded from `create-tauri-app` (React 19 + TypeScript 6 + Vite 8, npm); `src-tauri/` is Tauri 2, cargo package `input-helper`, lib `input_helper_lib`, identifier `com.facubotta.inputhelper`.
 - Increment 1 (MVP with Ollama) is **implemented**: three actions (orthography, style & grammar, translate with a user-chosen target language), strict prompts and output cleaning live in Rust, editable result area with clipboard copy, and the `process_text` command wired to Ollama through `reqwest`. `greet` is kept as the IPC smoke test even though the UI no longer uses it.
 - Phase 2a (persisted settings) is **implemented**: a settings panel (Ollama URL, default model, timeout) stored in `app_config_dir()/settings.json` with atomic writes and validation; default model is now `gemma3:4b`; precedence is explicit model > env > settings > default.
-- Passing checks: `npx tsc --noEmit`, `npm run build`, `cd src-tauri && cargo check --all-targets`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, plus the `#[ignore]` real-Ollama test run.
-- **Not verified:** the settings panel and clipboard copy on screen; `app_config_dir` runtime path not exercised end-to-end. UI checks need the graphical session.
+- Phase 2b (OpenAI-compatible provider + credentials) is **implemented**: provider routing by `settings.provider`, a chat-completions client, and the API key stored in the **OS keyring** via `keyring` (`sync-secret-service` + `crypto-rust`, service `com.facubotta.inputhelper`, account `openai`). Precedence is env `INPUT_HELPER_OPENAI_API_KEY` > keyring; the key is never exposed to the UI nor written to `settings.json`. Commands: `save_api_key`, `has_api_key`, `clear_api_key`. The real keyring path is untested on this machine because KWallet has no default collection yet.
+- Passing checks: `npx tsc --noEmit`, `npm run build`, `cd src-tauri && cargo check --all-targets`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, plus the `#[ignore]` real-Ollama test run (`cargo test -- --ignored`: Ollama 2/2, OpenAI skips without key).
+- **Not verified:** the settings panel, the API key save/clear flow, and clipboard copy on screen; `app_config_dir` runtime path not exercised end-to-end. UI checks need the graphical session.
 - `.opencode/` holds versionable local OpenCode config (never credentials).
 
 ## Verified environment
