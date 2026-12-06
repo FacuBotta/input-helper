@@ -73,7 +73,13 @@ async fn process_text(
             client.chat(&system, &user).await?
         }
         ProviderKind::OpenAi => {
-            let client = openai::OpenAiClient::from_settings(&settings)?;
+            // La lectura del llavero puede bloquear (p. ej. KWallet pide
+            // desbloqueo): se resuelve fuera del hilo del runtime async y el
+            // cliente recibe la key ya resuelta (env > llavero).
+            let api_key = tauri::async_runtime::spawn_blocking(openai::resolve_api_key)
+                .await
+                .map_err(|err| format!("Error interno al resolver la API key: {err}"))??;
+            let client = openai::OpenAiClient::from_settings(&settings, api_key.as_deref())?;
             client.chat(&system, &user).await?
         }
     };

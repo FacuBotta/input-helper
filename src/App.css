@@ -262,6 +262,10 @@ body {
   color: #a25722;
 }
 
+.api-key-state-error {
+  color: #c0342b;
+}
+
 .settings-actions {
   display: flex;
   justify-content: flex-end;

@@ -63,11 +63,22 @@ impl fmt::Debug for OpenAiConfig {
 
 /// Overrides de entorno, ya parseados, para testear la resolución sin depender
 /// del entorno real del proceso. Los valores vacíos se descartan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct OpenAiEnv {
     pub base_url: Option<String>,
     pub model: Option<String>,
     pub api_key: Option<String>,
+}
+
+/// `Debug` manual: la API key del entorno tampoco debe aparecer en logs.
+impl fmt::Debug for OpenAiEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenAiEnv")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 impl OpenAiEnv {
@@ -80,6 +91,16 @@ impl OpenAiEnv {
             api_key: read_env(ENV_API_KEY),
         }
     }
+}
+
+/// API key efectiva: env > llavero. La lectura del llavero es **bloqueante**
+/// (puede desbloquear KWallet), así que un comando async debe llamar a esta
+/// función dentro de `spawn_blocking`.
+pub fn resolve_api_key() -> Result<Option<String>, String> {
+    credentials::resolve_api_key(
+        OpenAiEnv::from_env().api_key.as_deref(),
+        &credentials::KeyringStore,
+    )
 }
 
 fn read_env(name: &str) -> Option<String> {
@@ -161,16 +182,15 @@ impl OpenAiClient {
     }
 
     /// Cliente con la precedencia completa: env > ajustes persistidos (URL y
-    /// modelo) y env > llavero del SO (API key).
-    pub fn from_settings(settings: &crate::config::AppSettings) -> Result<Self, String> {
+    /// modelo) y, para la API key, la ya resuelta por [`resolve_api_key`]
+    /// (env > llavero). La lectura del llavero queda fuera de este constructor
+    /// para no bloquear el runtime async.
+    pub fn from_settings(
+        settings: &crate::config::AppSettings,
+        api_key: Option<&str>,
+    ) -> Result<Self, String> {
         let env = OpenAiEnv::from_env();
-        let api_key =
-            credentials::resolve_api_key(env.api_key.as_deref(), &credentials::KeyringStore)?;
-        Self::new(resolve_openai_config(
-            &env,
-            &settings.openai,
-            api_key.as_deref(),
-        )?)
+        Self::new(resolve_openai_config(&env, &settings.openai, api_key)?)
     }
 
     pub fn new(config: OpenAiConfig) -> Result<Self, String> {
@@ -517,6 +537,26 @@ mod tests {
         assert!(debug.contains("<redacted>"), "debug inesperado: {debug}");
         assert!(!debug.contains("sk-test-123"), "debug inesperado: {debug}");
         assert!(debug.contains("example.com"), "debug inesperado: {debug}");
+    }
+
+    #[test]
+    fn debug_redacta_la_api_key_del_entorno() {
+        let env = OpenAiEnv {
+            base_url: Some("https://env.example/v1".to_string()),
+            model: Some("env-model".to_string()),
+            api_key: Some("sk-env-secreta".to_string()),
+        };
+        let debug = format!("{env:?}");
+        assert!(debug.contains("<redacted>"), "debug inesperado: {debug}");
+        assert!(
+            !debug.contains("sk-env-secreta"),
+            "debug inesperado: {debug}"
+        );
+        assert!(debug.contains("env.example"), "debug inesperado: {debug}");
+
+        // Sin key tampoco se inventa nada.
+        let empty = format!("{:?}", OpenAiEnv::default());
+        assert!(!empty.contains("redacted"), "debug inesperado: {empty}");
     }
 
     #[test]

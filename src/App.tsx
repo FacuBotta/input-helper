@@ -130,7 +130,9 @@ function App() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   /** Estado de la API key en el llavero del SO (nunca se guarda ni se muestra). */
-  const [apiKeyState, setApiKeyState] = useState<"unknown" | "present" | "absent">("unknown");
+  const [apiKeyState, setApiKeyState] = useState<
+    "unknown" | "present" | "absent" | "error"
+  >("unknown");
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyBusy, setApiKeyBusy] = useState(false);
 
@@ -291,7 +293,11 @@ function App() {
     setApiKeyInput("");
     setApiKeyState("unknown");
     setSettingsOpen(true);
-    void refreshApiKeyState();
+    // Sólo se consulta el llavero si el proveedor activo es OpenAI-compatible:
+    // con Ollama el fieldset de la clave queda oculto y no se toca el llavero.
+    if (isOpenAiProvider(settings.provider)) {
+      void refreshApiKeyState();
+    }
   }
 
   function cancelSettings() {
@@ -307,7 +313,9 @@ function App() {
       const has = await invoke<boolean>("has_api_key");
       setApiKeyState(has ? "present" : "absent");
     } catch (error) {
-      setApiKeyState("unknown");
+      // Se muestra un estado explícito para no dejar "Consultando llavero…"
+      // colgado cuando el llavero no responde.
+      setApiKeyState("error");
       setStatus({
         kind: "error",
         text: `No se pudo consultar la API key guardada: ${
@@ -523,12 +531,16 @@ function App() {
               <select
                 id="settings-provider"
                 value={formProvider}
-                onChange={(event) =>
-                  setSettingsForm((current) => ({
-                    ...current,
-                    provider: event.currentTarget.value,
-                  }))
-                }
+                onChange={(event) => {
+                  const provider = event.currentTarget.value;
+                  setSettingsForm((current) => ({ ...current, provider }));
+                  setApiKeyState("unknown");
+                  if (isOpenAiProvider(provider)) {
+                    // Al pasar a OpenAI-compatible se consulta el llavero para
+                    // no dejar el estado de la clave sin resolver.
+                    void refreshApiKeyState();
+                  }
+                }}
                 disabled={savingSettings}
               >
                 <option value="ollama">Ollama</option>
@@ -679,7 +691,9 @@ function App() {
                     ? "Clave guardada"
                     : apiKeyState === "absent"
                       ? "No configurada"
-                      : "Consultando llavero…"}
+                      : apiKeyState === "error"
+                        ? "No se pudo consultar el llavero"
+                        : "Consultando llavero…"}
                 </span>
                 <button
                   type="button"
