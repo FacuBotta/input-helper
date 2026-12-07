@@ -14,7 +14,9 @@
       {
         "title": "Input Helper",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "theme": "Dark",
+        "backgroundColor": "#1a1a1c"
       }
     ],
     "security": {

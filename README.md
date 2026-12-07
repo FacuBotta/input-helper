@@ -42,17 +42,33 @@ instance is enforced with `tauri-plugin-single-instance`: if the app is already
 open, the existing window is shown, unminimized and focused, and the text is
 loaded there — no second window.
 
-```conf
-# ~/.config/hypr/hyprland.conf
-bind = SUPER SHIFT, T, exec, /ruta/a/input-helper --from-selection
-windowrulev2 = float, class:^(input-helper)$
-windowrulev2 = size 40% 55%, class:^(input-helper)$
-windowrulev2 = center, class:^(input-helper)$
+```lua
+-- ~/.config/hypr/config/windowrules.lua
+hl.window_rule({
+    match = { class = "^(input-helper)$" },
+    float = true,
+    size = { 800, 620 },
+    -- Borde derecho con 24 px de margen, centrada verticalmente.
+    move = { "monitor_w - window_w - 24", "(monitor_h - window_h) / 2" },
+})
 ```
 
-- Binary path: in dev it is `src-tauri/target/debug/input-helper`; in release it
+```lua
+-- ~/.config/hypr/config/binds.lua
+hl.bind("SUPER SHIFT + T", hl.dsp.exec_cmd("/ruta/a/input-helper --from-selection"))
+```
+
+- Bin path: in dev it is `src-tauri/target/debug/input-helper`; in release it
   is the installed bundle from `npm run tauri build` (AppImage, `.deb`, …).
-- The `windowrulev2` lines are optional: Wayland does not let an app position or
-  size its own window, so floating/size/center come from the compositor.
+- The window rule is optional: Wayland does not let an app position, size or
+  float its own window, so floating and placement come from the compositor.
+  In older (non-Lua) configs the same rule is
+  `windowrulev2 = float, class:^(input-helper)$`,
+  `windowrulev2 = size 800 620, class:^(input-helper)$` and
+  `windowrulev2 = move 100%-w-24 50%-h/2, class:^(input-helper)$`.
 - No text selected → the app opens (or focuses) with the input untouched; the
   `wl-paste` failure is only reported on stderr.
+- Troubleshooting: if the same old text keeps appearing, some client may still
+  own the primary selection (e.g. a `wl-copy --primary` left running). Check
+  with `wl-paste --primary` and clear/kill that owner; the app falls back to the
+  regular clipboard only when the primary selection is empty.

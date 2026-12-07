@@ -4,6 +4,11 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 
 ## Estado actual
 
+- **Rediseño neobrutalista cappuccino/latte: implementado y validado en vivo.**
+  - Fondo gris casi negro (`#1a1a1c`), paneles/textareas crema (`#f5e9d4`), botones en rosa latte (`#d9929e`) y bordes gruesos de 4 px con sombras duras sin blur (offset 4–8 px). Tipografía pesada en botones/labels y esquinas rectas.
+  - Los `<select>` usan `appearance: none` + chevron SVG crema propio: fondo gris oscuro y texto crema (el widget nativo de WebKitGTK ignoraba el fondo y dejaba texto negro sobre oscuro).
+  - El botón de Ajustes quedó sólo con borde crema e ícono más grande (sin relleno); al hover invierte a crema con ícono oscuro.
+  - Ventana flotante de 800×620 al borde derecho (24 px) y centrada verticalmente. En Wayland la app no puede posicionarse sola: la regla Lua está documentada en el README y **agregada a `~/.config/hypr/config/windowrules.lua`**; el atajo **`SUPER + SHIFT + T` → `--from-selection`** quedó en `~/.config/hypr/config/binds.lua` apuntando al binario release. Verificado: al lanzar el release Hyprland lo abre flotante en `[1736,410]` (800×620) y `--from-selection` carga la primaria en la instancia existente.
 - **Incremento atajo de Hyprland (abrir con la selección): implementado y validado en vivo.**
   - `--from-selection` lee la selección primaria de Wayland (`wl-paste --primary --no-newline`, con fallback al portapapeles) y la carga en el input; `tauri-plugin-single-instance` evita una segunda ventana y enfoca la existente con el texto nuevo. Snippet de Hyprland documentado en el README (el config del usuario no se toca).
 - **Incremento 1 (MVP), fase 2a (ajustes persistidos) y fase 2b (OpenAI-compatible + llavero): implementados y aprobados por revisión.**
@@ -39,8 +44,8 @@ Resumen vivo de estado y decisiones técnicas. Para límites y convenciones del 
 - Probar la UI en cada estado con una API key real cuando exista (el flujo con clave dummy ya se validó, y el cliente OpenAI-compatible se probó contra `/v1` de Ollama).
 - Cosmética menor: borrar `public/tauri.svg` huérfano; hardening del escape de `</texto>` en prompts; strip defensivo si el modelo ecoa `<texto>`; tests para `''` y `“”`.
 - Pulido opcional del atajo: `wait_timeout` también para `child.wait()` en `wl-paste` (hoy el deadline acota stdout, no la vida del hijo), `args_os` en `setup` para argv no-UTF8, tests de no-UTF8/stdout grande y nits de comentarios/README (intro "extra providers are planned").
-- **Pendiente inmediato (usuario, para mañana)**: agregar el snippet de Hyprland de `README.md` a `~/.config/hypr/hyprland.conf` (`bind = SUPER SHIFT, T, exec, <binario> --from-selection` + `windowrulev2` opcionales) y probar el arranque en frío con el flag (app cerrada; la ruta single-instance ya está validada en vivo).
-- Build release (`npm run tauri build`) y probar el binario empaquetado.
+- **Hecho:** snippet de Hyprland agregado al config real del usuario (regla de ventana flotante en `windowrules.lua` + bind `SUPER + SHIFT + T` en `binds.lua`), con `hyprctl reload` sin errores y bind registrado (modmask 65).
+- Build release regenerado con el rediseño y **probado como binario empaquetado**: abre flotante por la regla y el flujo `--from-selection` carga la selección en la instancia existente.
 - Portabilidad: el llavero resuelve features por target (`cargo tree` confirma Linux/Windows/macOS), pero falta compilar de verdad en Windows/macOS (no hay toolchain aquí).
 
 ## Notas de entorno / sesión

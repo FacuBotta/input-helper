@@ -1,10 +1,40 @@
+/* Neobrutalismo cappuccino/latte sobre fondo espresso oscuro.
+   Bordes gruesos, sombras duras sin blur, esquinas rectas y tipografía pesada. */
+
 :root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
+  --bg: #1a1a1c;
+  --bg-raised: #2b2b30;
+  --ink: #140d08;
+  --cream: #f5e9d4;
+  --latte: #e7d3b1;
+  --cappuccino: #cbaa7b;
+  --mocha: #a9764c;
+  --rose: #d9929e;
+  --rose-hover: #e8a7b0;
+  --text-on-bg: #f1e4cd;
+  --muted-on-bg: #c9b699;
+  --muted-on-cream: #7c6850;
+  --error: #ff9a7a;
+  --success: #b8dd9a;
+
+  /* Chevron claro para los selects sobre fondo espresso. */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23f5e9d4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  /* Sombra casi negra: sobre el espresso medio se lee como sombra dura. */
+  --shadow-color: #050506;
+  --shadow-xs: 2px 2px 0 var(--shadow-color);
+  --shadow-sm: 4px 4px 0 var(--shadow-color);
+  --shadow-md: 6px 6px 0 var(--shadow-color);
+  --shadow-lg: 8px 8px 0 var(--shadow-color);
+
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
   font-size: 16px;
   line-height: 1.5;
 
-  color: #1b1b1f;
-  background-color: #f6f6f8;
+  color: var(--text-on-bg);
+  background-color: var(--bg);
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -16,19 +46,35 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  min-height: 100vh;
+  background-color: var(--bg);
+}
+
 body {
   margin: 0;
+  color: var(--text-on-bg);
+}
+
+#root {
   min-height: 100vh;
+  background-color: var(--bg);
+}
+
+::selection {
+  background-color: var(--rose);
+  color: var(--ink);
 }
 
 .app {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  max-width: 900px;
+  gap: 1.15rem;
+  max-width: 920px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 1.25rem 1.25rem 1.5rem;
+  padding: 1.5rem 1.25rem 2rem;
 }
 
 /* Barra superior compacta: acciones + ⚙ (sin título ni subtítulo). */
@@ -37,25 +83,25 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
   /* Reserva el hueco del ⚙ absoluto para que no fuerce un salto de fila. */
-  padding-right: 2.9rem;
+  padding-right: 3.4rem;
 }
 
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.5rem;
   flex: 1 1 0;
   min-height: 0;
 }
 
 .panel-label {
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #5c5c66;
+  letter-spacing: 0.1em;
+  color: var(--latte);
 }
 
 .text-area {
@@ -63,89 +109,158 @@ body {
   min-height: 9rem;
   width: 100%;
   resize: vertical;
-  padding: 0.75rem 0.85rem;
-  border: 1px solid #d4d4dc;
-  border-radius: 10px;
-  background-color: #ffffff;
-  color: inherit;
+  padding: 0.85rem 0.95rem;
+  border: 4px solid var(--ink);
+  border-radius: 0;
+  background-color: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
   font: inherit;
   line-height: 1.55;
 }
 
+.text-area::placeholder {
+  color: #a08e75;
+}
+
 .text-area:focus {
-  outline: 2px solid #396cd8;
-  outline-offset: -1px;
-  border-color: transparent;
+  outline: 3px solid var(--rose);
+  outline-offset: 2px;
+  border-color: var(--ink);
 }
 
 .text-area:disabled {
-  opacity: 0.65;
+  opacity: 0.55;
 }
 
 .action-button {
-  padding: 0.55rem 1rem;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background-color: #396cd8;
-  color: #ffffff;
+  padding: 0.6rem 1.05rem;
+  border: 4px solid var(--ink);
+  border-radius: 0;
+  background-color: var(--rose);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
   font: inherit;
-  font-weight: 600;
+  font-size: 0.85rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .action-button:hover:not(:disabled) {
-  background-color: #2f5cbc;
+  background-color: var(--rose-hover);
+  transform: translate(-2px, -2px);
+  box-shadow: var(--shadow-lg);
+}
+
+.action-button:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-xs);
+}
+
+.action-button:focus-visible,
+.ghost-button:focus-visible {
+  outline: 3px solid var(--cream);
+  outline-offset: 2px;
 }
 
 .action-button:disabled,
 .ghost-button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.45;
+  transform: none;
+  box-shadow: var(--shadow-xs);
 }
 
 .translate-group {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding-left: 0.6rem;
-  border-left: 1px solid #d4d4dc;
+  gap: 0.5rem;
+  padding-left: 0.65rem;
+  border-left: 3px solid var(--mocha);
 }
 
 .language-field {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.85rem;
-  color: #5c5c66;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--latte);
 }
 
 .language-field select {
-  padding: 0.45rem 0.6rem;
-  border: 1px solid #d4d4dc;
-  border-radius: 8px;
-  background-color: #ffffff;
-  /* WebKitGTK dibuja el select cerrado como widget nativo claro; el color del
-     texto debe ser oscuro fijo para que no desaparezca en tema oscuro. */
-  color: #1b1b1f;
+  padding: 0.48rem 0.6rem;
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  /* Select oscuro con texto crema: WebKitGTK ignora el fondo del widget nativo,
+     así que fijamos apariencia y dibujamos el chevron nosotros. */
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--bg-raised);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 0.7rem 0.45rem;
+  color: var(--cream);
+  cursor: pointer;
   font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+  box-shadow: var(--shadow-xs);
   max-width: 100%;
+  padding-right: 1.9rem;
 }
 
 .language-field select:focus {
-  outline: 2px solid #396cd8;
-  outline-offset: -1px;
+  outline: 3px solid var(--rose);
+  outline-offset: 2px;
 }
 
 .settings-toggle {
   position: absolute;
-  top: 0.4rem;
+  top: 0.35rem;
   right: 0;
   flex: 0 0 auto;
-  padding: 0.4rem 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.9rem;
+  min-height: 2.9rem;
+  padding: 0.35rem;
   line-height: 1;
-  font-size: 1.05rem;
+  font-size: 1.55rem;
+}
+
+/* Sin relleno: sólo borde + ícono, para que se lea sobre la barra oscura. */
+.ghost-button.settings-toggle {
+  background-color: transparent;
+  border-color: var(--latte);
+  color: var(--latte);
+  box-shadow: none;
+}
+
+.ghost-button.settings-toggle:hover:not(:disabled) {
+  background-color: var(--latte);
+  border-color: var(--ink);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+
+.ghost-button.settings-toggle:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: none;
 }
 
 /* --- Sidebar de ajustes (fijo, no participa del layout) --- */
@@ -154,7 +269,7 @@ body {
   position: fixed;
   inset: 0;
   z-index: 10;
-  background-color: rgba(12, 12, 16, 0.42);
+  background-color: rgba(10, 6, 3, 0.7);
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -173,12 +288,12 @@ body {
   z-index: 20;
   display: flex;
   flex-direction: column;
-  width: min(360px, 90vw);
+  width: min(380px, 92vw);
   max-width: 100%;
-  border-left: 1px solid #d4d4dc;
-  background-color: #ffffff;
-  color: inherit;
-  box-shadow: -10px 0 28px rgba(15, 15, 20, 0.18);
+  border-left: 3px solid var(--ink);
+  background-color: var(--cream);
+  color: var(--ink);
+  box-shadow: -8px 0 0 var(--ink);
   transform: translateX(100%);
   visibility: hidden;
   /* La visibilidad se retrasa hasta que termina la salida. */
@@ -201,26 +316,28 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.9rem 1rem;
-  border-bottom: 1px solid #e2e2e8;
+  border-bottom: 3px solid var(--ink);
+  background-color: var(--latte);
 }
 
 .sidebar-header h2 {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 1.05rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .sidebar-close {
   padding: 0.25rem 0.6rem;
   line-height: 1;
-  font-size: 1.15rem;
+  font-size: 1.2rem;
 }
 
 .sidebar-body {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 1rem;
   flex: 1 1 auto;
   min-height: 0;
   padding: 1rem;
@@ -231,48 +348,69 @@ body {
 .sidebar-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.85rem 1rem;
-  border-top: 1px solid #e2e2e8;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-top: 3px solid var(--ink);
+  background-color: var(--latte);
 }
 
 .settings-field {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.35rem;
   min-width: 0;
 }
 
+.settings-field .panel-label {
+  color: var(--muted-on-cream);
+}
+
 .settings-field input {
-  padding: 0.45rem 0.6rem;
-  border: 1px solid #d4d4dc;
-  border-radius: 8px;
-  background-color: #ffffff;
-  color: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  background-color: #fbf3e3;
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
   font: inherit;
   min-width: 0;
 }
 
 .settings-field select {
-  padding: 0.45rem 0.6rem;
-  border: 1px solid #d4d4dc;
-  border-radius: 8px;
-  background-color: #ffffff;
-  /* Igual que en la barra: el select nativo se dibuja claro; texto oscuro fijo. */
-  color: #1b1b1f;
+  padding: 0.5rem 0.6rem;
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  /* Mismo tratamiento que el selector de idioma: oscuro, texto crema. */
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--bg-raised);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 0.7rem 0.45rem;
+  color: var(--cream);
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
   font: inherit;
   min-width: 0;
+  padding-right: 1.9rem;
+}
+
+.language-field select option,
+.settings-field select option {
+  background-color: var(--bg-raised);
+  color: var(--cream);
 }
 
 .settings-field input:focus,
 .settings-field select:focus {
-  outline: 2px solid #396cd8;
-  outline-offset: -1px;
+  outline: 3px solid var(--rose);
+  outline-offset: 2px;
 }
 
 .settings-field input:disabled,
 .settings-field select:disabled {
-  opacity: 0.65;
+  opacity: 0.55;
 }
 
 .model-select-row {
@@ -288,28 +426,34 @@ body {
 
 .model-refresh {
   flex: 0 0 auto;
-  padding: 0.45rem 0.6rem;
+  padding: 0.5rem 0.65rem;
   line-height: 1;
+  font-size: 1rem;
 }
 
 .field-hint {
   margin: 0;
   font-size: 0.78rem;
-  color: #5c5c66;
+  color: var(--muted-on-cream);
 }
 
 .provider-note {
   margin: 0;
-  font-size: 0.82rem;
-  color: #5c5c66;
+  padding: 0.65rem 0.75rem;
+  border: 2px solid var(--ink);
+  background-color: var(--cappuccino);
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
 
 .provider-note code {
   padding: 0.05rem 0.3rem;
-  border-radius: 5px;
-  background-color: #eeeef2;
+  border: 1px solid var(--ink);
+  background-color: var(--latte);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.95em;
+  font-size: 0.92em;
 }
 
 .api-key-actions {
@@ -320,20 +464,29 @@ body {
 }
 
 .api-key-state {
-  font-size: 0.85rem;
-  color: #5c5c66;
+  padding: 0.2rem 0.45rem;
+  border: 2px solid var(--ink);
+  background-color: var(--latte);
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .api-key-state-present {
-  color: #2c7a4b;
+  background-color: #c8e0ad;
+  color: #23401a;
 }
 
 .api-key-state-absent {
-  color: #a25722;
+  background-color: #f0cf9e;
+  color: #6b3d10;
 }
 
 .api-key-state-error {
-  color: #c0342b;
+  background-color: #f2a897;
+  color: #5c1610;
 }
 
 .result-footer {
@@ -342,93 +495,63 @@ body {
 }
 
 .ghost-button {
-  padding: 0.45rem 0.9rem;
-  border: 1px solid #c3c3ce;
-  border-radius: 9px;
-  background-color: transparent;
-  color: inherit;
+  padding: 0.5rem 0.95rem;
+  border: 4px solid var(--ink);
+  border-radius: 0;
+  background-color: var(--latte);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
   font: inherit;
-  font-weight: 600;
+  font-size: 0.82rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .ghost-button:hover:not(:disabled) {
-  border-color: #396cd8;
-  color: #396cd8;
+  background-color: var(--cream);
+  transform: translate(-2px, -2px);
+  box-shadow: var(--shadow-lg);
+}
+
+.ghost-button:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-xs);
 }
 
 .status {
-  min-height: 1.4rem;
+  min-height: 1.6rem;
   margin: 0;
+  padding: 0.35rem 0.55rem;
+  border-left: 3px solid var(--mocha);
   font-size: 0.88rem;
-  color: #5c5c66;
+  font-weight: 600;
+  color: var(--muted-on-bg);
+}
+
+.status:empty {
+  border-left-color: transparent;
 }
 
 .status-error {
-  color: #c0342b;
+  border-left-color: var(--error);
+  color: var(--error);
 }
 
 .status-success {
-  color: #22794a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f1f1f4;
-    background-color: #232328;
-  }
-
-  .panel-label,
-  .status,
-  .language-field,
-  .provider-note,
-  .field-hint {
-    color: #a7a7b4;
-  }
-
-  .text-area,
-  .language-field select,
-  .settings-field input,
-  .settings-field select,
-  .settings-sidebar {
-    border-color: #3d3d46;
-    background-color: #1b1b20;
-  }
-
-  .sidebar-header,
-  .sidebar-footer {
-    border-color: #3d3d46;
-  }
-
-  .settings-scrim {
-    background-color: rgba(0, 0, 0, 0.55);
-  }
-
-  .provider-note code {
-    background-color: #2c2c34;
-  }
-
-  .translate-group {
-    border-left-color: #3d3d46;
-  }
-
-  .ghost-button {
-    border-color: #4a4a55;
-  }
-
-  .status-error {
-    color: #ff8b80;
-  }
-
-  .status-success {
-    color: #74d9a0;
-  }
+  border-left-color: var(--success);
+  color: var(--success);
 }
 
 /* Ventanas angostas: la barra envuelve sin desbordar y el sidebar no corta. */
 @media (max-width: 560px) {
   .app {
-    padding: 1rem 0.9rem 1.25rem;
+    padding: 1.1rem 0.9rem 1.5rem;
   }
 
   .translate-group {
@@ -437,6 +560,7 @@ body {
   }
 
   .settings-sidebar {
-    width: min(360px, 100vw);
+    width: min(380px, 100vw);
+    box-shadow: none;
   }
 }

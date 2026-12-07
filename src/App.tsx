@@ -615,7 +615,7 @@ function App() {
               {pending === "translate" ? "Traduciendo…" : "Traducir"}
             </button>
             <label className="language-field" htmlFor="target-language">
-              a
+              <span aria-hidden="true">→</span> a
               <select
                 id="target-language"
                 value={targetLanguage}
